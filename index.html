@@ -26,7 +26,8 @@
                 <div class="profile-modal-identity">
                     <h3 id="modal-username" style="margin-bottom:4px; font-size:20px; display:flex; align-items:center; justify-content:center; gap:6px;">@username</h3>
                     <p id="modal-display-name" style="font-weight:700; margin-bottom:6px; font-size:15px;"></p>
-                    <p id="modal-followers-count" style="font-size:12px; font-weight:600; margin-bottom:10px;">0 Followers</p>
+                    <p id="modal-followers-count" title="Click to view followers" style="font-size:12px; font-weight:600; margin-bottom:10px; cursor:pointer; text-decoration:underline dotted;">0 Followers</p>
+                    <div id="modal-followers-list" class="modal-followers-list hidden"></div>
                 </div>
             </div>
             <p id="modal-bio" style="font-size:13px; margin-bottom:12px; padding:0 10px; line-height:1.5; opacity:0.85;"></p>
@@ -139,6 +140,33 @@
             <div id="forward-msg-preview" class="forward-msg-preview"></div>
             <p style="font-size:12px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; margin:14px 0 8px 0;">Share to chat:</p>
             <div id="forward-chats-list" class="forward-chats-list"></div>
+        </div>
+    </div>
+
+    <!-- CHAT THEME CUSTOMIZATION MODAL -->
+    <div id="chat-theme-modal" class="modal-overlay hidden">
+        <div class="modal-card notebook-paper" style="max-width:400px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 style="color:var(--text-primary); font-size:18px; font-weight:700;">Customize Chat Theme 🎨</h3>
+                <button class="close-modal" id="close-chat-theme-modal">✕</button>
+            </div>
+            <p style="font-size:13px; color:var(--text-secondary); margin-bottom:12px;">Pick a background color for this chat:</p>
+            <div class="chat-theme-swatches">
+                <button type="button" class="chat-theme-swatch" data-color="#F8FAFC" style="background:#F8FAFC; border:1px solid #CBD5E1;" title="Default Cool Gray"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#F5F3FF" style="background:#F5F3FF;" title="Soft Lavender"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#EFF6FF" style="background:#EFF6FF;" title="Sky Mist"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#ECFDF5" style="background:#ECFDF5;" title="Mint"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#FFF1F2" style="background:#FFF1F2;" title="Rose"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#FFFBEB" style="background:#FFFBEB;" title="Warm Cream"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#0F172A" style="background:#0F172A;" title="Midnight Slate"></button>
+                <button type="button" class="chat-theme-swatch" data-color="#1E1B4B" style="background:#1E1B4B;" title="Deep Indigo"></button>
+                <input type="color" id="chat-theme-custom-color" value="#F8FAFC" title="Custom Chat Background">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:16px;">
+                <button type="button" id="apply-theme-myself-btn" class="btn secondary-btn" style="width:100%;">Apply for Myself</button>
+                <button type="button" id="apply-theme-everyone-btn" class="btn primary-btn" style="width:100%;">Apply for Everyone</button>
+                <button type="button" id="reset-chat-theme-btn" class="btn secondary-btn-sm" style="width:100%;">Reset to Default</button>
+            </div>
         </div>
     </div>
 
@@ -345,8 +373,60 @@
                                         <option value="banner">Cover Banner + Avatar</option>
                                     </select>
                                 </div>
+                                <div class="form-group">
+                                    <label>Banner Color</label>
+                                    <div class="color-picker-row">
+                                        <input type="color" id="profile-banner-color" value="#4F46E5" title="Custom Banner Color">
+                                        <button type="button" class="theme-swatch" data-target="banner" data-color="#4F46E5" style="background:#4F46E5;" title="Indigo"></button>
+                                        <button type="button" class="theme-swatch" data-target="banner" data-color="#EC4899" style="background:#EC4899;" title="Pink"></button>
+                                        <button type="button" class="theme-swatch" data-target="banner" data-color="#10B981" style="background:#10B981;" title="Emerald"></button>
+                                        <button type="button" class="theme-swatch" data-target="banner" data-color="#0F172A" style="background:#0F172A;" title="Midnight"></button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Accent Color</label>
+                                    <div class="color-picker-row">
+                                        <input type="color" id="profile-accent-color" value="#4F46E5" title="Custom Accent Color">
+                                        <button type="button" class="theme-swatch" data-target="accent" data-color="#4F46E5" style="background:#4F46E5;" title="Indigo"></button>
+                                        <button type="button" class="theme-swatch" data-target="accent" data-color="#F43F5E" style="background:#F43F5E;" title="Rose"></button>
+                                        <button type="button" class="theme-swatch" data-target="accent" data-color="#0EA5E9" style="background:#0EA5E9;" title="Sky"></button>
+                                        <button type="button" class="theme-swatch" data-target="accent" data-color="#F59E0B" style="background:#F59E0B;" title="Amber"></button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Avatar Frame Shape</label>
+                                    <select id="profile-avatar-shape" class="profile-select">
+                                        <option value="circle">Circle (Classic)</option>
+                                        <option value="rounded">Squircle (Rounded)</option>
+                                        <option value="square">Square</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="display:flex; flex-direction:column; justify-content:center; gap:6px;">
+                                    <label style="display:flex; align-items:center; gap:8px; text-transform:none; letter-spacing:0; cursor:pointer; font-size:12px;">
+                                        <input type="checkbox" id="profile-show-dob" checked style="width:auto;"> Show Date of Birth
+                                    </label>
+                                    <label style="display:flex; align-items:center; gap:8px; text-transform:none; letter-spacing:0; cursor:pointer; font-size:12px;">
+                                        <input type="checkbox" id="profile-show-joined" checked style="width:auto;"> Show Joined Date
+                                    </label>
+                                </div>
                             </div>
-                            <button type="button" id="preview-my-profile-btn" class="btn secondary-btn-sm" style="width:100%; margin-bottom:10px;">Preview How Others See Me 👁️</button>
+
+                            <div class="live-preview-label">Live Preview (How Others See You)</div>
+                            <div id="live-profile-preview-card" class="modal-card notebook-paper layout-center live-preview-card">
+                                <div id="live-preview-banner" class="profile-modal-banner hidden"></div>
+                                <div class="profile-modal-header">
+                                    <div id="live-preview-avatar" class="avatar-lg">U</div>
+                                    <div class="profile-modal-identity">
+                                        <h3 id="live-preview-username" style="margin-bottom:4px; font-size:18px; display:flex; align-items:center; justify-content:center; gap:6px;">@username</h3>
+                                        <p id="live-preview-display-name" style="font-weight:700; margin-bottom:4px; font-size:14px;"></p>
+                                        <p id="live-preview-followers" style="font-size:12px; font-weight:600; margin-bottom:8px;">0 Followers</p>
+                                    </div>
+                                </div>
+                                <p id="live-preview-bio" style="font-size:12px; margin-bottom:8px; line-height:1.45; opacity:0.85;"></p>
+                                <p id="live-preview-link" class="hidden" style="font-size:11px; margin-bottom:6px; font-weight:600;"></p>
+                                <p id="live-preview-dob" style="font-size:11px; margin-bottom:4px; opacity:0.75;"></p>
+                                <p id="live-preview-joined" style="font-size:11px; opacity:0.65;"></p>
+                            </div>
                         </div>
 
                         <button id="save-profile-btn" class="btn primary-btn">Save Changes</button>

@@ -473,8 +473,14 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             document.getElementById("profile-text-color").value = pTheme.textColor || "#0F172A";
             document.getElementById("profile-font-family").value = pTheme.fontFamily || "'Plus Jakarta Sans', 'Inter', sans-serif";
             document.getElementById("profile-layout").value = pTheme.layout || "center";
+            document.getElementById("profile-banner-color").value = pTheme.bannerColor || "#4F46E5";
+            document.getElementById("profile-accent-color").value = pTheme.accentColor || "#4F46E5";
+            document.getElementById("profile-avatar-shape").value = pTheme.avatarShape || "circle";
+            document.getElementById("profile-show-dob").checked = pTheme.showDob !== false;
+            document.getElementById("profile-show-joined").checked = pTheme.showJoined !== false;
 
             renderProfileFollowers(user.followers || [], user.followersCount);
+            updateLiveProfilePreview();
             
             uploadedPhotoURL = user.photoURL || "";
             const displayEl = document.getElementById("profile-avatar-display");
@@ -524,32 +530,112 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                 chevronEl.textContent = isHidden ? "▾" : "▴";
             };
 
+            function updateLiveProfilePreview() {
+                const card = document.getElementById("live-profile-preview-card");
+                if (!card || !currentUser) return;
+
+                const bgColor = document.getElementById("profile-bg-color").value;
+                const textColor = document.getElementById("profile-text-color").value;
+                const fontFamily = document.getElementById("profile-font-family").value;
+                const layout = document.getElementById("profile-layout").value;
+                const bannerColor = document.getElementById("profile-banner-color").value;
+                const accentColor = document.getElementById("profile-accent-color").value;
+                const avatarShape = document.getElementById("profile-avatar-shape").value;
+                const showDob = document.getElementById("profile-show-dob").checked;
+                const showJoined = document.getElementById("profile-show-joined").checked;
+
+                card.classList.remove("layout-center", "layout-left", "layout-banner");
+                card.classList.add(`layout-${layout}`);
+                card.style.background = bgColor;
+                card.style.color = textColor;
+                card.style.fontFamily = fontFamily;
+                card.style.borderColor = accentColor;
+
+                const bannerEl = document.getElementById("live-preview-banner");
+                if (layout === "banner") {
+                    bannerEl.classList.remove("hidden");
+                    bannerEl.style.background = `linear-gradient(135deg, ${bannerColor}, ${accentColor})`;
+                } else {
+                    bannerEl.classList.add("hidden");
+                }
+
+                const avEl = document.getElementById("live-preview-avatar");
+                avEl.classList.remove("avatar-shape-circle", "avatar-shape-rounded", "avatar-shape-square");
+                avEl.classList.add(`avatar-shape-${avatarShape}`);
+                if (uploadedPhotoURL) {
+                    avEl.style.backgroundImage = `url('${uploadedPhotoURL}')`;
+                    avEl.textContent = "";
+                } else {
+                    avEl.style.backgroundImage = "";
+                    avEl.textContent = currentUser.username.charAt(0).toUpperCase();
+                }
+
+                const uEl = document.getElementById("live-preview-username");
+                uEl.style.color = accentColor;
+                uEl.innerHTML = `@${escapeHtml(currentUser.username)} ${currentUser.isVerified ? VERIFIED_BADGE_HTML : ''}`;
+
+                const dName = document.getElementById("profile-display-name").value.trim() || currentUser.username;
+                document.getElementById("live-preview-display-name").textContent = dName;
+
+                const fCount = getFollowersCount(currentUser);
+                const fEl = document.getElementById("live-preview-followers");
+                fEl.style.color = accentColor;
+                fEl.textContent = `${fCount} ${fCount === 1 ? "Follower" : "Followers"}`;
+
+                document.getElementById("live-preview-bio").textContent = document.getElementById("profile-bio").value.trim() || "No bio available.";
+
+                const linkVal = document.getElementById("profile-link").value.trim();
+                const linkEl = document.getElementById("live-preview-link");
+                if (linkVal) {
+                    linkEl.classList.remove("hidden");
+                    linkEl.style.color = accentColor;
+                    linkEl.textContent = `🔗 ${linkVal}`;
+                } else {
+                    linkEl.classList.add("hidden");
+                }
+
+                const dobVal = document.getElementById("profile-dob").value;
+                const dobEl = document.getElementById("live-preview-dob");
+                if (showDob) {
+                    dobEl.classList.remove("hidden");
+                    dobEl.textContent = dobVal ? `DOB: ${new Date(dobVal).toLocaleDateString()}` : "DOB: Not set";
+                } else {
+                    dobEl.classList.add("hidden");
+                }
+
+                const joinedEl = document.getElementById("live-preview-joined");
+                if (showJoined) {
+                    joinedEl.classList.remove("hidden");
+                    joinedEl.textContent = currentUser.createdAt ? `Joined: ${new Date(currentUser.createdAt.seconds ? currentUser.createdAt.seconds * 1000 : currentUser.createdAt).toLocaleDateString()}` : "";
+                } else {
+                    joinedEl.classList.add("hidden");
+                }
+            }
+
             document.querySelectorAll(".theme-swatch").forEach(sw => {
                 sw.onclick = () => {
                     const target = sw.getAttribute("data-target");
                     const color = sw.getAttribute("data-color");
                     if (target === "bg") document.getElementById("profile-bg-color").value = color;
                     if (target === "text") document.getElementById("profile-text-color").value = color;
+                    if (target === "banner") document.getElementById("profile-banner-color").value = color;
+                    if (target === "accent") document.getElementById("profile-accent-color").value = color;
+                    updateLiveProfilePreview();
                 };
             });
 
-            document.getElementById("preview-my-profile-btn").onclick = () => {
-                const previewUser = {
-                    ...currentUser,
-                    displayName: document.getElementById("profile-display-name").value.trim(),
-                    bio: document.getElementById("profile-bio").value.trim(),
-                    website: document.getElementById("profile-link").value.trim(),
-                    dob: document.getElementById("profile-dob").value,
-                    photoURL: uploadedPhotoURL,
-                    profileTheme: {
-                        bgColor: document.getElementById("profile-bg-color").value,
-                        textColor: document.getElementById("profile-text-color").value,
-                        fontFamily: document.getElementById("profile-font-family").value,
-                        layout: document.getElementById("profile-layout").value
-                    }
-                };
-                renderProfileModalCard(previewUser);
-            };
+            [
+                "profile-display-name", "profile-bio", "profile-link", "profile-dob",
+                "profile-bg-color", "profile-text-color", "profile-font-family", "profile-layout",
+                "profile-banner-color", "profile-accent-color", "profile-avatar-shape",
+                "profile-show-dob", "profile-show-joined"
+            ].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.addEventListener("input", updateLiveProfilePreview);
+                    el.addEventListener("change", updateLiveProfilePreview);
+                }
+            });
 
             document.getElementById("save-profile-btn").onclick = async () => {
                 const newName = document.getElementById("profile-display-name").value.trim();
@@ -560,7 +646,12 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                     bgColor: document.getElementById("profile-bg-color").value,
                     textColor: document.getElementById("profile-text-color").value,
                     fontFamily: document.getElementById("profile-font-family").value,
-                    layout: document.getElementById("profile-layout").value
+                    layout: document.getElementById("profile-layout").value,
+                    bannerColor: document.getElementById("profile-banner-color").value,
+                    accentColor: document.getElementById("profile-accent-color").value,
+                    avatarShape: document.getElementById("profile-avatar-shape").value,
+                    showDob: document.getElementById("profile-show-dob").checked,
+                    showJoined: document.getElementById("profile-show-joined").checked
                 };
 
                 currentUser.displayName = newName;
@@ -890,20 +981,26 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             const bannerEl = document.getElementById("profile-modal-banner");
             const theme = user.profileTheme || {};
             const layout = theme.layout || "center";
+            const avatarShape = theme.avatarShape || "circle";
+            const accentColor = theme.accentColor || theme.textColor || "var(--purple-primary)";
 
             modalCard.classList.remove("layout-center", "layout-left", "layout-banner");
             modalCard.classList.add(`layout-${layout}`);
             modalCard.style.background = theme.bgColor || "#FFFFFF";
             modalCard.style.color = theme.textColor || "#0F172A";
             modalCard.style.fontFamily = theme.fontFamily || "'Plus Jakarta Sans', 'Inter', sans-serif";
+            modalCard.style.borderColor = theme.accentColor || "var(--border-color)";
 
             if (layout === "banner") {
                 bannerEl.classList.remove("hidden");
+                bannerEl.style.background = `linear-gradient(135deg, ${theme.bannerColor || "#4F46E5"}, ${theme.accentColor || "#8B5CF6"})`;
             } else {
                 bannerEl.classList.add("hidden");
             }
 
             const modalAvatar = document.getElementById("modal-avatar");
+            modalAvatar.classList.remove("avatar-shape-circle", "avatar-shape-rounded", "avatar-shape-square");
+            modalAvatar.classList.add(`avatar-shape-${avatarShape}`);
             if (user.photoURL) {
                 modalAvatar.style.backgroundImage = `url('${user.photoURL}')`;
                 modalAvatar.textContent = "";
@@ -917,25 +1014,63 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             const isFollowing = currentUser ? followersArr.includes(currentUser.username) : false;
 
             const usernameEl = document.getElementById("modal-username");
-            usernameEl.style.color = theme.textColor || "var(--purple-primary)";
+            usernameEl.style.color = accentColor;
             usernameEl.innerHTML = `@${escapeHtml(user.username)} ${user.isVerified ? VERIFIED_BADGE_HTML : ''}`;
             document.getElementById("modal-display-name").textContent = user.displayName || user.username;
+
             const followersEl = document.getElementById("modal-followers-count");
-            followersEl.style.color = theme.textColor || "var(--accent-primary)";
+            const followersListEl = document.getElementById("modal-followers-list");
+            followersListEl.classList.add("hidden");
+            followersListEl.innerHTML = "";
+            followersEl.style.color = accentColor;
             followersEl.textContent = `${followersCount} ${followersCount === 1 ? "Follower" : "Followers"}`;
+            followersEl.onclick = () => {
+                const isHidden = followersListEl.classList.toggle("hidden");
+                if (!isHidden) {
+                    followersListEl.innerHTML = "";
+                    if (!followersArr.length) {
+                        followersListEl.innerHTML = `<p style="font-size:12px; opacity:0.75; padding:4px;">No followers yet.</p>`;
+                        return;
+                    }
+                    followersArr.forEach(fName => {
+                        const fUser = allUsersCache.find(u => u.username === fName);
+                        const label = fUser?.displayName ? `@${fName} · ${fUser.displayName}` : `@${fName}`;
+                        const row = document.createElement("div");
+                        row.className = "follower-row";
+                        row.innerHTML = `${getAvatarHtml(fUser?.photoURL || "", fName, "avatar-sm")}<span class="follower-name" style="color:inherit;">${escapeHtml(label)}</span>`;
+                        row.onclick = () => showUserProfile(fName);
+                        followersListEl.appendChild(row);
+                    });
+                }
+            };
+
             document.getElementById("modal-bio").textContent = user.bio || "No bio available.";
 
             const linkEl = document.getElementById("modal-link");
             if (user.website) {
                 linkEl.classList.remove("hidden");
+                linkEl.style.color = accentColor;
                 const safeHref = /^https?:\/\//i.test(user.website) ? user.website : `https://${user.website}`;
                 linkEl.innerHTML = `🔗 <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">${escapeHtml(user.website)}</a>`;
             } else {
                 linkEl.classList.add("hidden");
             }
 
-            document.getElementById("modal-dob").textContent = user.dob ? `DOB: ${new Date(user.dob).toLocaleDateString()}` : "DOB: Not set";
-            document.getElementById("modal-joined").textContent = user.createdAt ? `Joined: ${new Date(user.createdAt.seconds ? user.createdAt.seconds * 1000 : user.createdAt).toLocaleDateString()}` : "";
+            const dobEl = document.getElementById("modal-dob");
+            if (theme.showDob === false) {
+                dobEl.classList.add("hidden");
+            } else {
+                dobEl.classList.remove("hidden");
+                dobEl.textContent = user.dob ? `DOB: ${new Date(user.dob).toLocaleDateString()}` : "DOB: Not set";
+            }
+
+            const joinedEl = document.getElementById("modal-joined");
+            if (theme.showJoined === false) {
+                joinedEl.classList.add("hidden");
+            } else {
+                joinedEl.classList.remove("hidden");
+                joinedEl.textContent = user.createdAt ? `Joined: ${new Date(user.createdAt.seconds ? user.createdAt.seconds * 1000 : user.createdAt).toLocaleDateString()}` : "";
+            }
 
             const followBtn = document.getElementById("modal-follow-btn");
             const chatBtn = document.getElementById("modal-chat-btn");
@@ -1153,9 +1288,11 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             }
 
             if (convUnsub) convUnsub();
+            applyChatThemeForConv(convId, "");
             convUnsub = onSnapshot(doc(db, "conversations", convId), async (convSnap) => {
                 if (convSnap.exists()) {
                     const data = convSnap.data();
+                    applyChatThemeForConv(convId, data.chatTheme || "");
                     const seenBy = data.seenBy || {};
                     
                     document.querySelectorAll(".message-bubble.sent .seen-status").forEach(el => {
@@ -2579,4 +2716,101 @@ if ('serviceWorker' in navigator) {
 
 document.addEventListener("DOMContentLoaded", () => {
     updateNotifBadge();
+});
+
+// --- Chat Screen Theme Customization (Long-press / Right-click on Chat Background) ---
+let pendingChatThemeColor = "#F8FAFC";
+
+function applyChatThemeForConv(convId, sharedTheme = "") {
+    const msgCont = document.getElementById("messages-container");
+    if (!msgCont || !convId) return;
+    const personalTheme = localStorage.getItem(`zapchat_chat_theme_${convId}`) || "";
+    const effective = personalTheme || sharedTheme || "";
+    msgCont.style.backgroundColor = effective || "var(--bg-primary)";
+}
+
+function setSelectedChatThemeColor(color) {
+    pendingChatThemeColor = color;
+    document.querySelectorAll(".chat-theme-swatch").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-color")?.toUpperCase() === color.toUpperCase());
+    });
+    const customPicker = document.getElementById("chat-theme-custom-color");
+    if (customPicker && /^#[0-9A-F]{6}$/i.test(color)) customPicker.value = color;
+}
+
+function openChatThemeModal() {
+    if (!activeConvId) return;
+    const msgCont = document.getElementById("messages-container");
+    const currentBg = localStorage.getItem(`zapchat_chat_theme_${activeConvId}`) || msgCont?.style.backgroundColor || "#F8FAFC";
+    setSelectedChatThemeColor(currentBg.startsWith("#") ? currentBg : "#F8FAFC");
+    document.getElementById("chat-theme-modal")?.classList.remove("hidden");
+}
+
+const msgContEl = document.getElementById("messages-container");
+if (msgContEl) {
+    let chatBgTimer = null;
+    const isInsideMessage = (e) => e.target.closest(".message-bubble, .msg-forward-btn, .survey-bubble-card, button, a, audio");
+
+    msgContEl.addEventListener("mousedown", (e) => {
+        if (isInsideMessage(e)) return;
+        chatBgTimer = setTimeout(() => openChatThemeModal(), 600);
+    });
+    msgContEl.addEventListener("mouseup", () => clearTimeout(chatBgTimer));
+    msgContEl.addEventListener("mouseleave", () => clearTimeout(chatBgTimer));
+
+    msgContEl.addEventListener("touchstart", (e) => {
+        if (isInsideMessage(e)) return;
+        chatBgTimer = setTimeout(() => openChatThemeModal(), 600);
+    }, { passive: true });
+    msgContEl.addEventListener("touchend", () => clearTimeout(chatBgTimer));
+    msgContEl.addEventListener("touchmove", () => clearTimeout(chatBgTimer));
+
+    msgContEl.addEventListener("contextmenu", (e) => {
+        if (isInsideMessage(e)) return;
+        e.preventDefault();
+        openChatThemeModal();
+    });
+}
+
+document.querySelectorAll(".chat-theme-swatch").forEach(btn => {
+    btn.addEventListener("click", () => setSelectedChatThemeColor(btn.getAttribute("data-color")));
+});
+document.getElementById("chat-theme-custom-color")?.addEventListener("input", (e) => {
+    setSelectedChatThemeColor(e.target.value);
+});
+document.getElementById("close-chat-theme-modal")?.addEventListener("click", () => {
+    document.getElementById("chat-theme-modal")?.classList.add("hidden");
+});
+
+document.getElementById("apply-theme-myself-btn")?.addEventListener("click", () => {
+    if (!activeConvId) return;
+    localStorage.setItem(`zapchat_chat_theme_${activeConvId}`, pendingChatThemeColor);
+    applyChatThemeForConv(activeConvId);
+    document.getElementById("chat-theme-modal")?.classList.add("hidden");
+    showToast("Chat theme updated for you 🎨");
+});
+
+document.getElementById("apply-theme-everyone-btn")?.addEventListener("click", async () => {
+    if (!activeConvId) return;
+    try {
+        localStorage.removeItem(`zapchat_chat_theme_${activeConvId}`);
+        await updateDoc(doc(db, "conversations", activeConvId), { chatTheme: pendingChatThemeColor });
+        applyChatThemeForConv(activeConvId, pendingChatThemeColor);
+        document.getElementById("chat-theme-modal")?.classList.add("hidden");
+        showToast("Chat theme updated for everyone 🎨");
+    } catch (err) {
+        console.error("Failed to update chat theme:", err);
+        alert("Failed to update chat theme.");
+    }
+});
+
+document.getElementById("reset-chat-theme-btn")?.addEventListener("click", async () => {
+    if (!activeConvId) return;
+    localStorage.removeItem(`zapchat_chat_theme_${activeConvId}`);
+    try {
+        await updateDoc(doc(db, "conversations", activeConvId), { chatTheme: "" });
+    } catch (e) {}
+    applyChatThemeForConv(activeConvId, "");
+    document.getElementById("chat-theme-modal")?.classList.add("hidden");
+    showToast("Chat theme reset to default");
 });
