@@ -93,6 +93,12 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             });
         }
 
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js').catch((err) => {
+                console.warn('Service worker registration failed:', err);
+            });
+        }
+
         let deferredPrompt = null;
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
@@ -101,10 +107,13 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
 
         document.getElementById("install-pwa-btn").addEventListener("click", async () => {
             if (deferredPrompt) {
-                deferredPrompt.prompt();
+                try {
+                    deferredPrompt.prompt();
+                    await deferredPrompt.userChoice;
+                } catch (e) {
+                    console.warn("PWA prompt error:", e);
+                }
                 deferredPrompt = null;
-            } else {
-                alert("ZAPCHAT is already installed or your browser requires manual installation.");
             }
         });
 
@@ -179,6 +188,16 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             db = getFirestore(app);
         }
         
+        // Escape HTML special characters to prevent XSS in innerHTML templates
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
         // Safe Avatar Renderer with graceful fallback if 503 or broken URL
         function getAvatarHtml(photoUrl, name, sizeClass = "avatar-sm") {
             const cleanName = (name || "?").replace(/^@/, "");
@@ -445,8 +464,16 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             document.getElementById("profile-username").value = user.username;
             document.getElementById("profile-display-name").value = user.displayName || "";
             document.getElementById("profile-bio").value = user.bio || "";
+            document.getElementById("profile-link").value = user.website || "";
             document.getElementById("profile-dob").value = user.dob || "";
             document.getElementById("profile-created-at").value = user.createdAt ? new Date(user.createdAt.seconds ? user.createdAt.seconds * 1000 : user.createdAt).toLocaleDateString() : "Recently";
+
+            const pTheme = user.profileTheme || {};
+            document.getElementById("profile-bg-color").value = pTheme.bgColor || "#FFFFFF";
+            document.getElementById("profile-text-color").value = pTheme.textColor || "#0F172A";
+            document.getElementById("profile-font-family").value = pTheme.fontFamily || "'Plus Jakarta Sans', 'Inter', sans-serif";
+            document.getElementById("profile-layout").value = pTheme.layout || "center";
+
             renderProfileFollowers(user.followers || [], user.followersCount);
             
             uploadedPhotoURL = user.photoURL || "";
@@ -497,21 +524,59 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                 chevronEl.textContent = isHidden ? "▾" : "▴";
             };
 
+            document.querySelectorAll(".theme-swatch").forEach(sw => {
+                sw.onclick = () => {
+                    const target = sw.getAttribute("data-target");
+                    const color = sw.getAttribute("data-color");
+                    if (target === "bg") document.getElementById("profile-bg-color").value = color;
+                    if (target === "text") document.getElementById("profile-text-color").value = color;
+                };
+            });
+
+            document.getElementById("preview-my-profile-btn").onclick = () => {
+                const previewUser = {
+                    ...currentUser,
+                    displayName: document.getElementById("profile-display-name").value.trim(),
+                    bio: document.getElementById("profile-bio").value.trim(),
+                    website: document.getElementById("profile-link").value.trim(),
+                    dob: document.getElementById("profile-dob").value,
+                    photoURL: uploadedPhotoURL,
+                    profileTheme: {
+                        bgColor: document.getElementById("profile-bg-color").value,
+                        textColor: document.getElementById("profile-text-color").value,
+                        fontFamily: document.getElementById("profile-font-family").value,
+                        layout: document.getElementById("profile-layout").value
+                    }
+                };
+                renderProfileModalCard(previewUser);
+            };
+
             document.getElementById("save-profile-btn").onclick = async () => {
                 const newName = document.getElementById("profile-display-name").value.trim();
                 const newBio = document.getElementById("profile-bio").value.trim();
+                const newLink = document.getElementById("profile-link").value.trim();
                 const newDob = document.getElementById("profile-dob").value;
+                const profileTheme = {
+                    bgColor: document.getElementById("profile-bg-color").value,
+                    textColor: document.getElementById("profile-text-color").value,
+                    fontFamily: document.getElementById("profile-font-family").value,
+                    layout: document.getElementById("profile-layout").value
+                };
 
                 currentUser.displayName = newName;
                 currentUser.bio = newBio;
+                currentUser.website = newLink;
                 currentUser.dob = newDob;
                 currentUser.photoURL = uploadedPhotoURL;
+                currentUser.profileTheme = profileTheme;
 
                 await updateDoc(doc(db, "users", user.username), { 
                     displayName: newName, 
                     bio: newBio,
+                    website: newLink,
                     dob: newDob,
-                    photoURL: uploadedPhotoURL
+                    photoURL: uploadedPhotoURL,
+                    profileTheme
                 });
 
                 await saveSessionToIndexedDB(currentUser);
@@ -519,12 +584,29 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                     headerAvatar.style.backgroundImage = `url('${uploadedPhotoURL}')`;
                     headerAvatar.textContent = "";
                 }
-                alert("Profile updated successfully!");
-                location.reload();
+                showToast("Profile updated successfully! ⚡");
             };
 
+            let isFirstConvsSnapshot = true;
             const convsQuery = query(collection(db, "conversations"), where("participantUsernames", "array-contains", user.username));
             onSnapshot(convsQuery, async (snapshot) => {
+                if (isFirstConvsSnapshot) {
+                    isFirstConvsSnapshot = false;
+                } else {
+                    snapshot.docChanges().forEach((change) => {
+                        if (change.type === "modified" || change.type === "added") {
+                            const cData = change.doc.data();
+                            const isUnread = cData.unreadBy && cData.unreadBy[user.username] === true;
+                            const isCurrentlyLooking = (activeConvId === change.doc.id && !document.hidden);
+                            if (isUnread && !isCurrentlyLooking) {
+                                const sender = cData.lastMessageSender ? `@${cData.lastMessageSender}` : (cData.isGroup ? cData.groupName : "New Message");
+                                const preview = cData.lastMessagePreview || "You have a new message ⚡";
+                                showZapChatNotification(sender, preview, change.doc.id);
+                            }
+                        }
+                    });
+                }
+
                 const convs = [];
                 snapshot.forEach(d => {
                     convs.push({ id: d.id, ...d.data() });
@@ -540,6 +622,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                 renderConversationsList(convs, user.username);
             });
 
+            requestNotificationPermission();
             checkUrlForSurvey();
         }
 
@@ -791,18 +874,23 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             renderUserList(allUsersCache.filter(u => u.username.toLowerCase().includes(term)));
         });
 
-        window.showUserProfile = async (username) => {
-            let user = allUsersCache.find(u => u.username === username);
-            try {
-                const freshSnap = await getDoc(doc(db, "users", username));
-                if (freshSnap.exists()) user = freshSnap.data();
-            } catch (e) {}
+        function renderProfileModalCard(user) {
+            const modalCard = document.getElementById("profile-modal-card");
+            const bannerEl = document.getElementById("profile-modal-banner");
+            const theme = user.profileTheme || {};
+            const layout = theme.layout || "center";
 
-            if (!user) {
-                const cached = await getUsersFromIndexedDB();
-                user = cached.find(u => u.username === username);
+            modalCard.classList.remove("layout-center", "layout-left", "layout-banner");
+            modalCard.classList.add(`layout-${layout}`);
+            modalCard.style.background = theme.bgColor || "#FFFFFF";
+            modalCard.style.color = theme.textColor || "#0F172A";
+            modalCard.style.fontFamily = theme.fontFamily || "'Plus Jakarta Sans', 'Inter', sans-serif";
+
+            if (layout === "banner") {
+                bannerEl.classList.remove("hidden");
+            } else {
+                bannerEl.classList.add("hidden");
             }
-            if (!user) return;
 
             const modalAvatar = document.getElementById("modal-avatar");
             if (user.photoURL) {
@@ -817,10 +905,24 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             const followersCount = getFollowersCount(user);
             const isFollowing = currentUser ? followersArr.includes(currentUser.username) : false;
 
-            document.getElementById("modal-username").innerHTML = `@${user.username} ${user.isVerified ? VERIFIED_BADGE_HTML : ''}`;
+            const usernameEl = document.getElementById("modal-username");
+            usernameEl.style.color = theme.textColor || "var(--purple-primary)";
+            usernameEl.innerHTML = `@${escapeHtml(user.username)} ${user.isVerified ? VERIFIED_BADGE_HTML : ''}`;
             document.getElementById("modal-display-name").textContent = user.displayName || user.username;
-            document.getElementById("modal-followers-count").textContent = `${followersCount} ${followersCount === 1 ? "Follower" : "Followers"}`;
+            const followersEl = document.getElementById("modal-followers-count");
+            followersEl.style.color = theme.textColor || "var(--accent-primary)";
+            followersEl.textContent = `${followersCount} ${followersCount === 1 ? "Follower" : "Followers"}`;
             document.getElementById("modal-bio").textContent = user.bio || "No bio available.";
+
+            const linkEl = document.getElementById("modal-link");
+            if (user.website) {
+                linkEl.classList.remove("hidden");
+                const safeHref = /^https?:\/\//i.test(user.website) ? user.website : `https://${user.website}`;
+                linkEl.innerHTML = `🔗 <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;">${escapeHtml(user.website)}</a>`;
+            } else {
+                linkEl.classList.add("hidden");
+            }
+
             document.getElementById("modal-dob").textContent = user.dob ? `DOB: ${new Date(user.dob).toLocaleDateString()}` : "DOB: Not set";
             document.getElementById("modal-joined").textContent = user.createdAt ? `Joined: ${new Date(user.createdAt.seconds ? user.createdAt.seconds * 1000 : user.createdAt).toLocaleDateString()}` : "";
 
@@ -845,6 +947,22 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             }
 
             document.getElementById("profile-modal").classList.remove("hidden");
+        }
+
+        window.showUserProfile = async (username) => {
+            let user = allUsersCache.find(u => u.username === username);
+            try {
+                const freshSnap = await getDoc(doc(db, "users", username));
+                if (freshSnap.exists()) user = freshSnap.data();
+            } catch (e) {}
+
+            if (!user) {
+                const cached = await getUsersFromIndexedDB();
+                user = cached.find(u => u.username === username);
+            }
+            if (!user) return;
+
+            renderProfileModalCard(user);
         };
 
         document.getElementById("close-profile-modal").addEventListener("click", () => {
@@ -1078,11 +1196,11 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                     }
                     const seenStatusHtml = isSent ? `<span class="seen-status" style="${isSeenAny ? 'color:var(--purple-primary); font-weight:700;' : ''}">${isSeenAny ? 'Seen ✓✓' : '✓✓'}</span>` : '';
 
-                    let senderNameHtml = (activeIsGroup && !isSent) ? `<div class="msg-sender-name">@${m.senderUsername}</div>` : '';
+                    let senderNameHtml = (activeIsGroup && !isSent) ? `<div class="msg-sender-name">@${escapeHtml(m.senderUsername)}</div>` : '';
                     
                     let replyBoxHtml = '';
                     if (m.replyTo) {
-                        replyBoxHtml = `<div class="reply-content-box"><b>@${m.replyTo.sender}</b>: ${m.replyTo.text}</div>`;
+                        replyBoxHtml = `<div class="reply-content-box"><b>@${escapeHtml(m.replyTo.sender)}</b>: ${escapeHtml(m.replyTo.text)}</div>`;
                     }
 
                     let reactionsHtml = '';
@@ -1095,7 +1213,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                         reactionsHtml = `<div class="message-reactions-badge">${badgeStr}</div>`;
                     }
 
-                    const forwardedHtml = m.forwardedFrom ? `<div class="forward-indicator"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>Forwarded from @${m.forwardedFrom}</div>` : '';
+                    const forwardedHtml = m.forwardedFrom ? `<div class="forward-indicator"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>Forwarded from @${escapeHtml(m.forwardedFrom)}</div>` : '';
 
                     if (m.type === 'voice') {
                         bubble.innerHTML = `
@@ -1124,7 +1242,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                         bubble.innerHTML = `
                             ${forwardedHtml} ${senderNameHtml} ${replyBoxHtml}
                             <div class="survey-bubble-card">
-                                <div class="survey-bubble-title">📊 Survey: ${m.question}</div>
+                                <div class="survey-bubble-title">📊 Survey: ${escapeHtml(m.question)}</div>
                                 <div style="font-size:12px; color:var(--text-secondary); margin-bottom:8px;">${m.options.length} options available.</div>
                                 <a href="${surveyUrl}" target="_blank" class="survey-link-tag">Open Survey & Vote ➔</a>
                             </div>
@@ -1152,9 +1270,20 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                     } else {
                         bubble.innerHTML = `
                             ${forwardedHtml} ${senderNameHtml} ${replyBoxHtml}
-                            <div>${m.text}</div>
+                            <div>${escapeHtml(m.text)}</div>
                             <div class="message-meta">${timeStr} ${seenStatusHtml}</div> ${reactionsHtml}
                         `;
+                    }
+
+                    if (m.bubbleColor) {
+                        bubble.style.backgroundColor = m.bubbleColor;
+                        const textCol = getContrastTextColor(m.bubbleColor);
+                        bubble.style.color = textCol;
+                        if (m.bubbleColor.toUpperCase() === "#FFFFFF") {
+                            bubble.style.border = "1px solid var(--border-color)";
+                        }
+                        const metaEl = bubble.querySelector(".message-meta");
+                        if (metaEl) metaEl.style.color = textCol === "#0F172A" ? "#64748B" : "rgba(255,255,255,0.75)";
                     }
 
                     let msgTimer;
@@ -1428,6 +1557,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             viewerImg.src = url;
             viewerModal.classList.remove("hidden");
         }
+        window.openImageViewer = openImageViewer;
 
         document.getElementById("viewer-close").onclick = () => viewerModal.classList.add("hidden");
         document.getElementById("viewer-zoom-in").onclick = () => {
@@ -1607,26 +1737,90 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             }
         });
 
-        document.getElementById("send-message-btn").addEventListener("click", sendMsg);
-        document.getElementById("message-input").addEventListener("keydown", (e) => {
-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); }
-        });
+        // Bubble Color Palette & Keyboard Focus Preservation
+        let selectedBubbleColor = localStorage.getItem("zapchat_bubble_color") || "#4F46E5";
+        const paletteBar = document.getElementById("bubble-color-palette");
+        const msgInputEl = document.getElementById("message-input");
+        const sendBtnEl = document.getElementById("send-message-btn");
+
+        function getContrastTextColor(hex) {
+            if (!hex || !hex.startsWith("#")) return "#FFFFFF";
+            const c = hex.length === 4
+                ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`
+                : hex;
+            const r = parseInt(c.slice(1, 3), 16);
+            const g = parseInt(c.slice(3, 5), 16);
+            const b = parseInt(c.slice(5, 7), 16);
+            const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            return luminance > 0.65 ? "#0F172A" : "#FFFFFF";
+        }
+
+        function setBubbleColor(color) {
+            selectedBubbleColor = color;
+            localStorage.setItem("zapchat_bubble_color", color);
+            document.querySelectorAll(".bubble-swatch").forEach(b => {
+                b.classList.toggle("active", b.getAttribute("data-color")?.toUpperCase() === color.toUpperCase());
+            });
+            const customPicker = document.getElementById("bubble-custom-color");
+            if (customPicker && /^#[0-9A-F]{6}$/i.test(color)) customPicker.value = color;
+        }
+        setBubbleColor(selectedBubbleColor);
+
+        if (paletteBar && msgInputEl) {
+            msgInputEl.addEventListener("input", () => {
+                if (msgInputEl.value.trim().length > 0) {
+                    paletteBar.classList.remove("hidden");
+                } else {
+                    paletteBar.classList.add("hidden");
+                }
+            });
+            msgInputEl.addEventListener("focus", () => {
+                if (msgInputEl.value.trim().length > 0) {
+                    paletteBar.classList.remove("hidden");
+                }
+            });
+            document.querySelectorAll(".bubble-swatch").forEach(btn => {
+                btn.addEventListener("mousedown", (e) => e.preventDefault());
+                btn.addEventListener("click", () => {
+                    setBubbleColor(btn.getAttribute("data-color"));
+                    msgInputEl.focus({ preventScroll: true });
+                });
+            });
+            const customPicker = document.getElementById("bubble-custom-color");
+            if (customPicker) {
+                customPicker.addEventListener("input", (e) => setBubbleColor(e.target.value));
+            }
+        }
+
+        if (sendBtnEl) {
+            sendBtnEl.addEventListener("mousedown", (e) => e.preventDefault());
+            sendBtnEl.addEventListener("click", sendMsg);
+        }
+        if (msgInputEl) {
+            msgInputEl.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); }
+            });
+        }
 
         async function sendMsg() {
             const input = document.getElementById("message-input");
             const text = input.value.trim();
             if (!text || !activeConvId) return;
             input.value = "";
+            if (paletteBar) paletteBar.classList.add("hidden");
+            input.focus({ preventScroll: true });
 
             await addDoc(collection(db, "conversations", activeConvId, "messages"), {
                 senderUsername: currentUser.username,
                 text,
+                bubbleColor: selectedBubbleColor,
                 replyTo: replyingToMsg,
                 createdAt: new Date()
             });
 
             cancelReply();
             updateConversationPreview(activeConvId, text);
+            input.focus({ preventScroll: true });
         }
 
         async function updateConversationPreview(convId, previewText) {
@@ -1649,6 +1843,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             await updateDoc(convRef, {
                 updatedAt: new Date(),
                 lastMessagePreview: previewText,
+                lastMessageSender: currentUser.username,
                 unreadBy,
                 seenBy
             });
@@ -2034,12 +2229,14 @@ if (document.readyState === "loading") {
                                 type: "voice",
                                 audioUrl,
                                 duration: durationFormatted,
+                                bubbleColor: selectedBubbleColor,
                                 replyTo: replyingToMsg,
                                 createdAt: new Date()
                             });
 
                             cancelReply();
                             updateConversationPreview(activeConvId, "🎤 Voice note");
+                            document.getElementById("message-input")?.focus({ preventScroll: true });
                         } catch (err) {
                             console.error("Failed to save voice message in Firestore:", err);
                             alert("Failed to send voice note: " + (err.message || err));
@@ -2064,7 +2261,10 @@ if (document.readyState === "loading") {
             });
         }
         if (cancelVoiceBtn) cancelVoiceBtn.addEventListener("click", cancelVoiceRecording);
-        if (sendVoiceBtn) sendVoiceBtn.addEventListener("click", finishAndSendVoiceRecording);
+        if (sendVoiceBtn) {
+            sendVoiceBtn.addEventListener("mousedown", (e) => e.preventDefault());
+            sendVoiceBtn.addEventListener("click", finishAndSendVoiceRecording);
+        }
 
         // --- Message Forwarding Modal & Handler ---
         let pendingForwardMessage = null;
@@ -2156,3 +2356,157 @@ if (document.readyState === "loading") {
                 pendingForwardMessage = null;
             });
         }
+
+// --- Toast Notification Helper ---
+function showToast(msg, duration = 3000) {
+    const existing = document.getElementById("zapchat-toast");
+    if (existing) existing.remove();
+
+    const toast = document.createElement("div");
+    toast.id = "zapchat-toast";
+    toast.style.cssText = "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#0F172A;color:#FFFFFF;padding:12px 22px;border-radius:12px;font-size:13px;font-weight:600;z-index:999999;box-shadow:0 8px 24px rgba(0,0,0,0.3);text-align:center;font-family:var(--font-main);pointer-events:none;animation:slideUpFade 0.25s ease;";
+    toast.textContent = msg;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+        if (toast && toast.parentNode) toast.remove();
+    }, duration);
+}
+window.showToast = showToast;
+
+// --- Notification Audio Chime Generator (Web Audio API) ---
+function playNotificationChime() {
+    try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.35);
+    } catch (e) {}
+}
+
+// --- Native Push Notification Engine (Browser & PWA System Notifications) ---
+async function requestNotificationPermission() {
+    if (!("Notification" in window)) return false;
+    if (Notification.permission === "default") {
+        try {
+            const perm = await Notification.requestPermission();
+            updateNotifBadge();
+            return perm === "granted";
+        } catch (e) {
+            return false;
+        }
+    }
+    updateNotifBadge();
+    return Notification.permission === "granted";
+}
+
+function updateNotifBadge() {
+    const badge = document.getElementById("notif-badge-status");
+    if (!badge) return;
+    if (!("Notification" in window)) {
+        badge.textContent = "Unsupported";
+        badge.style.background = "#F1F5F9";
+        badge.style.color = "#64748B";
+    } else if (Notification.permission === "granted") {
+        badge.textContent = "Enabled 🔔";
+        badge.style.background = "#DCFCE7";
+        badge.style.color = "#15803D";
+    } else if (Notification.permission === "denied") {
+        badge.textContent = "Blocked 🚫";
+        badge.style.background = "#FEE2E2";
+        badge.style.color = "#991B1B";
+    } else {
+        badge.textContent = "Enable";
+        badge.style.background = "var(--accent-light)";
+        badge.style.color = "var(--accent-primary)";
+    }
+}
+
+async function showZapChatNotification(senderTitle, messageBody, convId) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+
+    playNotificationChime();
+
+    const options = {
+        body: messageBody || "New message received ⚡",
+        icon: "icon-192.png",
+        badge: "icon-192.png",
+        vibrate: [200, 100, 200],
+        tag: `zapchat-${convId || Date.now()}`,
+        renotify: true,
+        data: {
+            url: window.location.origin + window.location.pathname,
+            convId: convId
+        }
+    };
+
+    if ('serviceWorker' in navigator) {
+        try {
+            const reg = await navigator.serviceWorker.ready;
+            if (reg && reg.showNotification) {
+                return await reg.showNotification(senderTitle, options);
+            }
+        } catch (e) {
+            console.warn("SW notification failed, trying standard Notification:", e);
+        }
+    }
+
+    try {
+        const notif = new Notification(senderTitle, options);
+        notif.onclick = () => {
+            window.focus();
+            notif.close();
+        };
+    } catch (e) {
+        console.warn("Standard notification failed:", e);
+    }
+}
+
+const notifBtn = document.getElementById("toggle-notifications-btn");
+if (notifBtn) {
+    notifBtn.addEventListener("click", async () => {
+        if (!("Notification" in window)) {
+            alert("Push notifications are not supported on this browser.");
+            return;
+        }
+        if (Notification.permission === "granted") {
+            showToast("Notifications are already enabled! 🔔");
+            showZapChatNotification("ZAPCHAT ⚡", "Notifications are active and working!", activeConvId);
+        } else {
+            const granted = await requestNotificationPermission();
+            if (granted) {
+                showToast("Notifications enabled successfully! 🎉");
+                showZapChatNotification("ZAPCHAT ⚡", "You will now receive message alerts!", activeConvId);
+            } else {
+                alert("Notification permission was denied. Please enable notifications in your browser/device site settings.");
+            }
+        }
+    });
+}
+
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data?.type === 'OPEN_CONV' && event.data.convId) {
+            const target = allConversationsCache.find(c => c.id === event.data.convId);
+            if (target) {
+                if (target.isGroup) {
+                    openGroupChat(target.id);
+                } else {
+                    const other = target.participantUsernames?.find(u => u !== currentUser.username);
+                    if (other) openChat(target.id, other);
+                }
+            }
+        }
+    });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    updateNotifBadge();
+});

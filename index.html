@@ -18,16 +18,22 @@
 
     <!-- PROFILE VIEW MODAL -->
     <div id="profile-modal" class="modal-overlay hidden">
-        <div class="modal-card notebook-paper">
+        <div id="profile-modal-card" class="modal-card notebook-paper layout-center">
+            <div id="profile-modal-banner" class="profile-modal-banner hidden"></div>
             <button class="close-modal" id="close-profile-modal">✕</button>
-            <div id="modal-avatar" class="avatar-lg">U</div>
-            <h3 id="modal-username" style="color:var(--purple-primary); margin-bottom:4px; font-size:20px; display:flex; align-items:center; justify-content:center; gap:6px;">@username</h3>
-            <p id="modal-display-name" style="font-weight:700; margin-bottom:8px; font-size:15px;"></p>
-            <p id="modal-followers-count" style="font-size:12px; font-weight:600; color:var(--accent-primary); margin-bottom:10px;">0 Followers</p>
-            <p id="modal-bio" style="font-size:13px; color:var(--text-secondary); margin-bottom:14px; padding:0 10px; line-height:1.5;"></p>
-            <p id="modal-dob" style="font-size:12px; color:var(--text-secondary); margin-bottom:6px; font-weight:500;"></p>
-            <p id="modal-joined" style="font-size:11px; color:var(--text-secondary); margin-bottom:20px; font-weight:500;"></p>
-            <div style="display:flex; gap:10px;">
+            <div class="profile-modal-header">
+                <div id="modal-avatar" class="avatar-lg">U</div>
+                <div class="profile-modal-identity">
+                    <h3 id="modal-username" style="margin-bottom:4px; font-size:20px; display:flex; align-items:center; justify-content:center; gap:6px;">@username</h3>
+                    <p id="modal-display-name" style="font-weight:700; margin-bottom:6px; font-size:15px;"></p>
+                    <p id="modal-followers-count" style="font-size:12px; font-weight:600; margin-bottom:10px;">0 Followers</p>
+                </div>
+            </div>
+            <p id="modal-bio" style="font-size:13px; margin-bottom:12px; padding:0 10px; line-height:1.5; opacity:0.85;"></p>
+            <p id="modal-link" class="hidden" style="font-size:12px; margin-bottom:10px; font-weight:600;"></p>
+            <p id="modal-dob" style="font-size:12px; margin-bottom:6px; font-weight:500; opacity:0.75;"></p>
+            <p id="modal-joined" style="font-size:11px; margin-bottom:20px; font-weight:500; opacity:0.65;"></p>
+            <div style="display:flex; gap:10px; width:100%;">
                 <button id="modal-follow-btn" class="btn secondary-btn" style="flex:1;">Follow</button>
                 <button id="modal-chat-btn" class="btn primary-btn" style="flex:1;">Start Message</button>
             </div>
@@ -291,11 +297,58 @@
                             <p id="upload-status" style="font-size:11px; color:var(--text-secondary); margin-top:4px; font-weight:500;"></p>
                         </div>
 
-                        <div class="form-group"><label>Username</label><input type="text" id="profile-username" placeholder="Your username"></div>
+                        <div class="form-group"><label>Username</label><input type="text" id="profile-username" readonly class="readonly-input" placeholder="Your username"></div>
                         <div class="form-group"><label>Display Name</label><input type="text" id="profile-display-name" placeholder="Your display name"></div>
                         <div class="form-group"><label>Short Bio</label><textarea id="profile-bio" rows="3" placeholder="Tell your friends about yourself..."></textarea></div>
+                        <div class="form-group"><label>Website / Link</label><input type="url" id="profile-link" placeholder="https://instagram.com/yourhandle"></div>
                         <div class="form-group"><label>Date of Birth</label><input type="date" id="profile-dob"></div>
                         <div class="form-group"><label>Member Since</label><input type="text" id="profile-created-at" readonly class="readonly-input"></div>
+
+                        <div class="profile-customize-section">
+                            <h4 class="profile-customize-title">Profile Appearance (How Others See You)</h4>
+                            <div class="customize-grid">
+                                <div class="form-group">
+                                    <label>Background Color</label>
+                                    <div class="color-picker-row">
+                                        <input type="color" id="profile-bg-color" value="#FFFFFF" title="Custom Background Color">
+                                        <button type="button" class="theme-swatch" data-target="bg" data-color="#FFFFFF" style="background:#FFFFFF;" title="Pure White"></button>
+                                        <button type="button" class="theme-swatch" data-target="bg" data-color="#F5F3FF" style="background:#F5F3FF;" title="Soft Lavender"></button>
+                                        <button type="button" class="theme-swatch" data-target="bg" data-color="#0F172A" style="background:#0F172A;" title="Midnight Dark"></button>
+                                        <button type="button" class="theme-swatch" data-target="bg" data-color="#FFF1F2" style="background:#FFF1F2;" title="Soft Rose"></button>
+                                        <button type="button" class="theme-swatch" data-target="bg" data-color="#ECFDF5" style="background:#ECFDF5;" title="Mint Fresh"></button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Text Color</label>
+                                    <div class="color-picker-row">
+                                        <input type="color" id="profile-text-color" value="#0F172A" title="Custom Text Color">
+                                        <button type="button" class="theme-swatch" data-target="text" data-color="#0F172A" style="background:#0F172A;" title="Dark Slate"></button>
+                                        <button type="button" class="theme-swatch" data-target="text" data-color="#FFFFFF" style="background:#FFFFFF;" title="Pure White"></button>
+                                        <button type="button" class="theme-swatch" data-target="text" data-color="#4F46E5" style="background:#4F46E5;" title="Indigo"></button>
+                                        <button type="button" class="theme-swatch" data-target="text" data-color="#E11D48" style="background:#E11D48;" title="Rose"></button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Font Style</label>
+                                    <select id="profile-font-family" class="profile-select">
+                                        <option value="'Plus Jakarta Sans', 'Inter', sans-serif">Modern Sans (Default)</option>
+                                        <option value="Georgia, 'Times New Roman', serif">Classic Serif</option>
+                                        <option value="'Courier New', monospace">Monospace</option>
+                                        <option value="'Trebuchet MS', 'Segoe UI', sans-serif">Rounded</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Profile Image Position</label>
+                                    <select id="profile-layout" class="profile-select">
+                                        <option value="center">Centered (Classic)</option>
+                                        <option value="left">Left Aligned (Instagram Style)</option>
+                                        <option value="banner">Cover Banner + Avatar</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button type="button" id="preview-my-profile-btn" class="btn secondary-btn-sm" style="width:100%; margin-bottom:10px;">Preview How Others See Me 👁️</button>
+                        </div>
+
                         <button id="save-profile-btn" class="btn primary-btn">Save Changes</button>
 
                         <div class="followers-box">
@@ -340,6 +393,13 @@
                                 Install ZAPCHAT App
                             </span>
                             <svg class="chevron-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                        <div class="setting-item" id="toggle-notifications-btn" style="color: var(--purple-primary);">
+                            <span style="display:flex; align-items:center; gap:10px;">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                                <span id="notif-status-label">Push Notifications 🔔</span>
+                            </span>
+                            <span id="notif-badge-status" style="font-size:12px; font-weight:600; background:var(--accent-light); color:var(--accent-primary); padding:3px 10px; border-radius:12px;">Enable</span>
                         </div>
                         <div class="setting-item" onclick="switchView('profile-view')">
                             <span style="display:flex; align-items:center; gap:10px;">
@@ -421,6 +481,18 @@
                     </div>
 
                     <div class="message-composer">
+                        <div id="bubble-color-palette" class="bubble-color-palette hidden" title="Choose message bubble color">
+                            <span class="palette-label">Bubble:</span>
+                            <button type="button" class="bubble-swatch active" data-color="#4F46E5" style="background:#4F46E5;" title="Indigo"></button>
+                            <button type="button" class="bubble-swatch" data-color="#FFFFFF" style="background:#FFFFFF; border:1px solid #CBD5E1;" title="White"></button>
+                            <button type="button" class="bubble-swatch" data-color="#0F172A" style="background:#0F172A;" title="Dark Slate"></button>
+                            <button type="button" class="bubble-swatch" data-color="#10B981" style="background:#10B981;" title="Emerald"></button>
+                            <button type="button" class="bubble-swatch" data-color="#F43F5E" style="background:#F43F5E;" title="Rose"></button>
+                            <button type="button" class="bubble-swatch" data-color="#F59E0B" style="background:#F59E0B;" title="Amber"></button>
+                            <button type="button" class="bubble-swatch" data-color="#8B5CF6" style="background:#8B5CF6;" title="Violet"></button>
+                            <button type="button" class="bubble-swatch" data-color="#0EA5E9" style="background:#0EA5E9;" title="Sky Blue"></button>
+                            <input type="color" id="bubble-custom-color" value="#4F46E5" class="bubble-custom-color" title="Custom bubble color">
+                        </div>
                         <div class="composer-input-row">
                             <button id="composer-plus-btn" class="composer-plus-btn" title="Add attachment">+</button>
                             <button id="voice-record-btn" type="button" class="composer-voice-btn" title="Record Voice Note">
