@@ -588,17 +588,28 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             };
 
             let isFirstConvsSnapshot = true;
+            const lastNotifiedAt = {};
             const convsQuery = query(collection(db, "conversations"), where("participantUsernames", "array-contains", user.username));
             onSnapshot(convsQuery, async (snapshot) => {
                 if (isFirstConvsSnapshot) {
                     isFirstConvsSnapshot = false;
+                    snapshot.forEach(d => {
+                        const cData = d.data();
+                        const ts = cData.updatedAt?.toMillis ? cData.updatedAt.toMillis() : (cData.updatedAt?.seconds ? cData.updatedAt.seconds * 1000 : 0);
+                        lastNotifiedAt[d.id] = ts;
+                    });
                 } else {
                     snapshot.docChanges().forEach((change) => {
                         if (change.type === "modified" || change.type === "added") {
                             const cData = change.doc.data();
+                            const ts = cData.updatedAt?.toMillis ? cData.updatedAt.toMillis() : (cData.updatedAt?.seconds ? cData.updatedAt.seconds * 1000 : Date.now());
                             const isUnread = cData.unreadBy && cData.unreadBy[user.username] === true;
-                            const isCurrentlyLooking = (activeConvId === change.doc.id && !document.hidden);
-                            if (isUnread && !isCurrentlyLooking) {
+                            const isFromSelf = cData.lastMessageSender === user.username;
+                            const chatVisible = !document.getElementById("chat-screen")?.classList.contains("hidden");
+                            const isCurrentlyLooking = (chatVisible && activeConvId === change.doc.id && !document.hidden);
+
+                            if (isUnread && !isFromSelf && !isCurrentlyLooking && ts > (lastNotifiedAt[change.doc.id] || 0)) {
+                                lastNotifiedAt[change.doc.id] = ts;
                                 const sender = cData.lastMessageSender ? `@${cData.lastMessageSender}` : (cData.isGroup ? cData.groupName : "New Message");
                                 const preview = cData.lastMessagePreview || "You have a new message ⚡";
                                 showZapChatNotification(sender, preview, change.doc.id);
@@ -2429,10 +2440,65 @@ function updateNotifBadge() {
     }
 }
 
-async function showZapChatNotification(senderTitle, messageBody, convId) {
-    if (!("Notification" in window) || Notification.permission !== "granted") return;
+function openConversationFromNotification(convId) {
+    if (!convId) return;
+    const target = allConversationsCache.find(c => c.id === convId);
+    if (!target) return;
+    if (target.isGroup) {
+        openGroupChat(target.id);
+    } else {
+        const other = target.participantUsernames?.find(u => u !== currentUser?.username);
+        if (other) openChat(target.id, other);
+    }
+}
 
+function showInAppNotificationBanner(senderTitle, messageBody, convId) {
+    const existing = document.getElementById("zapchat-inapp-notif");
+    if (existing) existing.remove();
+
+    const banner = document.createElement("div");
+    banner.id = "zapchat-inapp-notif";
+    banner.style.cssText = "position:fixed;top:16px;right:16px;max-width:340px;width:calc(100vw - 32px);background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid #4F46E5;border-radius:12px;padding:12px 14px;box-shadow:0 10px 25px rgba(15,23,42,0.18);z-index:999999;display:flex;align-items:center;gap:12px;cursor:pointer;font-family:var(--font-main);animation:slideUpFade 0.2s ease;";
+
+    const iconWrap = document.createElement("div");
+    iconWrap.style.cssText = "width:36px;height:36px;border-radius:50%;background:#EEF2FF;color:#4F46E5;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;";
+    iconWrap.textContent = "⚡";
+
+    const textWrap = document.createElement("div");
+    textWrap.style.cssText = "flex:1;min-width:0;";
+
+    const titleEl = document.createElement("div");
+    titleEl.style.cssText = "font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+    titleEl.textContent = senderTitle;
+
+    const bodyEl = document.createElement("div");
+    bodyEl.style.cssText = "font-size:12px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;";
+    bodyEl.textContent = messageBody || "New message received ⚡";
+
+    textWrap.appendChild(titleEl);
+    textWrap.appendChild(bodyEl);
+    banner.appendChild(iconWrap);
+    banner.appendChild(textWrap);
+
+    banner.onclick = () => {
+        banner.remove();
+        openConversationFromNotification(convId);
+    };
+
+    document.body.appendChild(banner);
+    setTimeout(() => {
+        if (banner.parentNode) banner.remove();
+    }, 4500);
+}
+
+async function showZapChatNotification(senderTitle, messageBody, convId) {
     playNotificationChime();
+
+    if (!document.hidden) {
+        showInAppNotificationBanner(senderTitle, messageBody, convId);
+    }
+
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
 
     const options = {
         body: messageBody || "New message received ⚡",
@@ -2447,9 +2513,12 @@ async function showZapChatNotification(senderTitle, messageBody, convId) {
         }
     };
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
         try {
-            const reg = await navigator.serviceWorker.ready;
+            const reg = await Promise.race([
+                navigator.serviceWorker.ready,
+                new Promise(resolve => setTimeout(() => resolve(null), 600))
+            ]);
             if (reg && reg.showNotification) {
                 return await reg.showNotification(senderTitle, options);
             }
@@ -2462,6 +2531,7 @@ async function showZapChatNotification(senderTitle, messageBody, convId) {
         const notif = new Notification(senderTitle, options);
         notif.onclick = () => {
             window.focus();
+            openConversationFromNotification(convId);
             notif.close();
         };
     } catch (e) {
