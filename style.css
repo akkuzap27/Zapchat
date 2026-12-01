@@ -1648,3 +1648,107 @@
             cursor: pointer;
             background: none;
         }
+
+        /* ZapCoin Header Pill, Composer Button, Wallet & Payment Card */
+        .chats-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .zapcoin-header-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #FEF3C7;
+            color: #92400E;
+            border: 1px solid #FCD34D;
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 700;
+            font-family: var(--font-main);
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .zapcoin-header-pill:hover {
+            background: #FDE68A;
+            transform: translateY(-1px);
+        }
+        .composer-zapcoin-btn {
+            background: #FFFBEB;
+            color: #B45309;
+            border: 1px solid #FDE68A;
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.15s ease;
+        }
+        .composer-zapcoin-btn:hover {
+            background: #FEF3C7;
+            border-color: #F59E0B;
+            transform: scale(1.05);
+        }
+        .zapcoin-wallet-balance-card {
+            background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+            border: 1px solid #F59E0B;
+            border-radius: 14px;
+            padding: 16px;
+        }
+        .zapcoin-packs-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .zapcoin-pack-btn {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 14px;
+            background: #FFFFFF;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            cursor: pointer;
+            font-family: var(--font-main);
+            font-size: 14px;
+            transition: all 0.15s ease;
+        }
+        .zapcoin-pack-btn:hover {
+            border-color: #F59E0B;
+            background: #FFFBEB;
+        }
+        .zapcoin-pack-price {
+            background: var(--accent-primary);
+            color: #FFFFFF;
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .zapcoin-msg-card {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(254, 243, 199, 0.95);
+            border: 1px solid #F59E0B;
+            color: #78350F;
+            min-width: 190px;
+        }
+        .zapcoin-msg-top {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 15px;
+        }
+        .zapcoin-msg-sub {
+            font-size: 11px;
+            font-weight: 600;
+            color: #92400E;
+        }

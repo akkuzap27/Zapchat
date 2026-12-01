@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics.js";
-import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, orderBy, onSnapshot, addDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, orderBy, onSnapshot, addDoc, arrayUnion, arrayRemove, increment } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
         const DB_NAME = "zapchat_cache";
         const STORE_NAME = "users";
@@ -262,6 +262,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                     followers: [],
                     followersCount: 0,
                     photoURL: "",
+                    zapcoins: 500,
                     isVerified: isOfficialAdmin ? true : false,
                     createdAt: new Date(),
                     lastSeen: new Date()
@@ -502,11 +503,27 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                 const freshMe = await getDoc(doc(db, "users", user.username));
                 if (freshMe.exists()) {
                     const freshData = freshMe.data();
+                    if (typeof freshData.zapcoins !== "number") {
+                        freshData.zapcoins = 500;
+                        await updateDoc(doc(db, "users", user.username), { zapcoins: 500 });
+                    }
                     currentUser = { ...currentUser, ...freshData };
                     await saveSessionToIndexedDB(currentUser);
                     renderProfileFollowers(currentUser.followers || [], currentUser.followersCount);
                 }
             } catch (e) {}
+
+            updateZapCoinUI(typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500);
+            onSnapshot(doc(db, "users", user.username), async (uSnap) => {
+                if (uSnap.exists()) {
+                    const uData = uSnap.data();
+                    if (typeof uData.zapcoins === "number") {
+                        currentUser.zapcoins = uData.zapcoins;
+                        updateZapCoinUI(uData.zapcoins);
+                        await saveSessionToIndexedDB(currentUser);
+                    }
+                }
+            });
 
             const cachedConvs = await getConversationsFromIndexedDB();
             if (cachedConvs && cachedConvs.length > 0) {
@@ -1363,7 +1380,24 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
 
                     const forwardedHtml = m.forwardedFrom ? `<div class="forward-indicator"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>Forwarded from @${escapeHtml(m.forwardedFrom)}</div>` : '';
 
-                    if (m.type === 'voice') {
+                    if (m.type === 'zapcoin') {
+                        const splitText = m.isGroupSplit
+                            ? `Split equally: ${m.perPerson} each to ${m.recipientCount} members`
+                            : `Paid to @${escapeHtml(m.recipientUsername || '')}`;
+                        const noteHtml = m.note ? `<div style="font-size:12px; margin-top:2px;">"${escapeHtml(m.note)}"</div>` : '';
+                        bubble.innerHTML = `
+                            ${forwardedHtml} ${senderNameHtml} ${replyBoxHtml}
+                            <div class="zapcoin-msg-card">
+                                <div class="zapcoin-msg-top">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#F59E0B" stroke="#D97706" stroke-width="1.8"/><circle cx="12" cy="12" r="7" fill="#FBBF24" stroke="#FEF3C7" stroke-width="1"/><path d="M13 7L9.5 12.5H12L11 17L14.5 11.5H12L13 7Z" fill="#78350F"/></svg>
+                                    <span>${m.amount} ZapCoins</span>
+                                </div>
+                                <div class="zapcoin-msg-sub">${splitText}</div>
+                                ${noteHtml}
+                            </div>
+                            <div class="message-meta">${timeStr} ${seenStatusHtml}</div> ${reactionsHtml}
+                        `;
+                    } else if (m.type === 'voice') {
                         bubble.innerHTML = `
                             ${forwardedHtml} ${senderNameHtml} ${replyBoxHtml}
                             <div class="voice-message-player" data-audio="${m.audioUrl}">
@@ -2813,4 +2847,178 @@ document.getElementById("reset-chat-theme-btn")?.addEventListener("click", async
     applyChatThemeForConv(activeConvId, "");
     document.getElementById("chat-theme-modal")?.classList.add("hidden");
     showToast("Chat theme reset to default");
+});
+
+// --- ZapCoin Wallet, Buying & In-Chat Payment System ---
+function updateZapCoinUI(balance) {
+    const val = typeof balance === "number" ? balance : 500;
+    const badge = document.getElementById("zapcoin-balance-badge");
+    const modalBal = document.getElementById("zapcoin-modal-balance");
+    const payAvail = document.getElementById("zapcoin-pay-available");
+    if (badge) badge.textContent = val;
+    if (modalBal) modalBal.textContent = val;
+    if (payAvail) payAvail.textContent = val;
+}
+
+document.getElementById("zapcoin-header-pill")?.addEventListener("click", () => {
+    if (!currentUser) return;
+    updateZapCoinUI(typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500);
+    document.getElementById("zapcoin-wallet-modal")?.classList.remove("hidden");
+});
+
+document.getElementById("close-zapcoin-wallet-modal")?.addEventListener("click", () => {
+    document.getElementById("zapcoin-wallet-modal")?.classList.add("hidden");
+});
+
+document.querySelectorAll(".zapcoin-pack-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+        if (!currentUser) return;
+        const coins = parseInt(btn.getAttribute("data-coins"), 10);
+        const price = btn.getAttribute("data-price");
+        if (!coins || coins <= 0) return;
+
+        try {
+            const currentBal = typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500;
+            const userRef = doc(db, "users", currentUser.username);
+            const snap = await getDoc(userRef);
+            if (snap.exists() && typeof snap.data().zapcoins === "number") {
+                await updateDoc(userRef, { zapcoins: increment(coins) });
+                currentUser.zapcoins = snap.data().zapcoins + coins;
+            } else {
+                const nextBal = currentBal + coins;
+                await updateDoc(userRef, { zapcoins: nextBal });
+                currentUser.zapcoins = nextBal;
+            }
+            updateZapCoinUI(currentUser.zapcoins);
+            await saveSessionToIndexedDB(currentUser);
+            showToast(`Added ${coins} ZapCoins (₹${price})!`);
+        } catch (err) {
+            console.error("Failed to buy ZapCoins:", err);
+            alert("Failed to add ZapCoins. Please try again.");
+        }
+    });
+});
+
+let zapcoinPayRecipients = [];
+
+document.getElementById("composer-zapcoin-btn")?.addEventListener("click", async () => {
+    if (!currentUser || !activeConvId) return;
+    const convSnap = await getDoc(doc(db, "conversations", activeConvId));
+    if (!convSnap.exists()) return;
+
+    const convData = convSnap.data();
+    const others = (convData.participantUsernames || []).filter(u => u !== currentUser.username);
+    if (others.length === 0) {
+        alert("No other participants in this chat to pay.");
+        return;
+    }
+
+    zapcoinPayRecipients = others;
+    const targetEl = document.getElementById("zapcoin-pay-target");
+    if (convData.isGroup) {
+        targetEl.textContent = `Group Payment: Divided equally among ${others.length} members (${others.map(u => '@' + u).join(', ')})`;
+    } else {
+        targetEl.textContent = `Paying to @${others[0]}`;
+    }
+
+    updateZapCoinUI(typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500);
+    document.getElementById("zapcoin-pay-amount").value = "";
+    document.getElementById("zapcoin-pay-note").value = "";
+    document.getElementById("zapcoin-split-preview").classList.add("hidden");
+    document.getElementById("zapcoin-pay-modal")?.classList.remove("hidden");
+});
+
+document.getElementById("close-zapcoin-pay-modal")?.addEventListener("click", () => {
+    document.getElementById("zapcoin-pay-modal")?.classList.add("hidden");
+});
+
+document.getElementById("zapcoin-pay-amount")?.addEventListener("input", (e) => {
+    const previewEl = document.getElementById("zapcoin-split-preview");
+    const amt = parseInt(e.target.value, 10);
+    if (!previewEl || zapcoinPayRecipients.length <= 1 || isNaN(amt) || amt <= 0) {
+        previewEl?.classList.add("hidden");
+        return;
+    }
+    const perPerson = Math.floor(amt / zapcoinPayRecipients.length);
+    const totalUsed = perPerson * zapcoinPayRecipients.length;
+    previewEl.textContent = perPerson >= 1
+        ? `Each member receives ${perPerson} ZapCoins (Total: ${totalUsed} ZapCoins)`
+        : `Enter at least ${zapcoinPayRecipients.length} ZapCoins to split equally.`;
+    previewEl.classList.remove("hidden");
+});
+
+document.getElementById("submit-zapcoin-pay-btn")?.addEventListener("click", async () => {
+    if (!currentUser || !activeConvId || zapcoinPayRecipients.length === 0) return;
+
+    const rawAmount = parseInt(document.getElementById("zapcoin-pay-amount").value, 10);
+    const note = document.getElementById("zapcoin-pay-note").value.trim();
+
+    if (isNaN(rawAmount) || rawAmount < 1) {
+        alert("Please enter a valid ZapCoin amount.");
+        return;
+    }
+
+    const isGroupSplit = zapcoinPayRecipients.length > 1;
+    const perPerson = Math.floor(rawAmount / zapcoinPayRecipients.length);
+    if (perPerson < 1) {
+        alert(`Amount must be at least ${zapcoinPayRecipients.length} ZapCoins to divide equally among ${zapcoinPayRecipients.length} members.`);
+        return;
+    }
+    const totalToDeduct = perPerson * zapcoinPayRecipients.length;
+
+    const senderRef = doc(db, "users", currentUser.username);
+    const senderSnap = await getDoc(senderRef);
+    const senderBalance = (senderSnap.exists() && typeof senderSnap.data().zapcoins === "number")
+        ? senderSnap.data().zapcoins
+        : (typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500);
+
+    if (totalToDeduct > senderBalance) {
+        alert(`Insufficient ZapCoins! You have ${senderBalance} coins.`);
+        return;
+    }
+
+    try {
+        const newSenderBal = senderBalance - totalToDeduct;
+        await updateDoc(senderRef, { zapcoins: newSenderBal });
+        currentUser.zapcoins = newSenderBal;
+        updateZapCoinUI(newSenderBal);
+        await saveSessionToIndexedDB(currentUser);
+
+        for (const recipient of zapcoinPayRecipients) {
+            const rRef = doc(db, "users", recipient);
+            const rSnap = await getDoc(rRef);
+            if (rSnap.exists()) {
+                if (typeof rSnap.data().zapcoins === "number") {
+                    await updateDoc(rRef, { zapcoins: increment(perPerson) });
+                } else {
+                    await updateDoc(rRef, { zapcoins: 500 + perPerson });
+                }
+            }
+        }
+
+        await addDoc(collection(db, "conversations", activeConvId, "messages"), {
+            senderUsername: currentUser.username,
+            type: "zapcoin",
+            amount: totalToDeduct,
+            perPerson,
+            isGroupSplit,
+            recipientCount: zapcoinPayRecipients.length,
+            recipientUsername: isGroupSplit ? "" : zapcoinPayRecipients[0],
+            note,
+            text: `Paid ${totalToDeduct} ZapCoins`,
+            replyTo: replyingToMsg,
+            createdAt: new Date()
+        });
+
+        cancelReply();
+        updateConversationPreview(activeConvId, `ZapCoin: ${totalToDeduct} coins`);
+        document.getElementById("zapcoin-pay-modal")?.classList.add("hidden");
+        showToast(isGroupSplit
+            ? `Sent ${perPerson} ZapCoins each (${totalToDeduct} total)!`
+            : `Sent ${totalToDeduct} ZapCoins to @${zapcoinPayRecipients[0]}!`
+        );
+    } catch (err) {
+        console.error("ZapCoin payment error:", err);
+        alert("Payment failed: " + (err.message || err));
+    }
 });
