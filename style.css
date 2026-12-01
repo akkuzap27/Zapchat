@@ -1752,3 +1752,160 @@
             font-weight: 600;
             color: #92400E;
         }
+
+        /* Fix Checkbox Width & Clean Group Member Picker */
+        input[type="checkbox"] {
+            width: auto !important;
+            flex-shrink: 0;
+            accent-color: var(--accent-primary);
+            cursor: pointer;
+        }
+        .group-members-list {
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 6px;
+            background: #FFFFFF;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .group-member-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.12s ease;
+        }
+        .group-member-row:hover {
+            background: var(--bg-surface-hover);
+        }
+        .group-member-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            text-align: left;
+        }
+        .group-member-names {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .group-member-username {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .group-member-display {
+            font-size: 11px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* ZapCoin Purchase Request Popup & Redeem Code Box */
+        .zapcoin-request-popup {
+            margin-top: 12px;
+            padding: 12px 14px;
+            background: #FEF3C7;
+            border: 1px solid #F59E0B;
+            border-radius: 12px;
+            animation: slideUpFade 0.2s ease;
+        }
+        .zapcoin-redeem-box {
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        /* Galaxy Instagram-style Feed */
+        .galaxy-feed {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            width: 100%;
+            max-width: 520px;
+            margin: 0 auto;
+            padding-bottom: 40px;
+        }
+        .galaxy-post-card {
+            background: #FFFFFF;
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+        }
+        .galaxy-post-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 14px;
+        }
+        .galaxy-post-author {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+        }
+        .galaxy-post-image {
+            width: 100%;
+            max-height: 520px;
+            object-fit: cover;
+            display: block;
+            background: #F1F5F9;
+            cursor: pointer;
+        }
+        .galaxy-post-body {
+            padding: 12px 14px 14px 14px;
+        }
+        .galaxy-post-actions {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 8px;
+        }
+        .galaxy-like-btn {
+            background: none;
+            border: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+            cursor: pointer;
+            padding: 4px 0;
+        }
+        .galaxy-like-btn.liked svg {
+            fill: #EF4444;
+            stroke: #EF4444;
+        }
+        .galaxy-post-caption {
+            font-size: 13px;
+            line-height: 1.45;
+            color: var(--text-primary);
+        }
+        .galaxy-post-time {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+        .galaxy-upload-box {
+            border: 2px dashed var(--border-color);
+            border-radius: 12px;
+            cursor: pointer;
+            background: var(--bg-primary);
+            overflow: hidden;
+            transition: border-color 0.15s ease;
+        }
+        .galaxy-upload-box:hover {
+            border-color: var(--accent-primary);
+        }

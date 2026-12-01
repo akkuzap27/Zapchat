@@ -45,7 +45,15 @@
     <div id="group-modal" class="modal-overlay hidden">
         <div class="modal-card notebook-paper" style="max-width:440px; text-align:left;">
             <button class="close-modal" id="close-group-modal">✕</button>
-            <h3 style="color:var(--purple-primary); margin-bottom:16px; font-size:20px;">Create New Group 👥</h3>
+            <h3 style="color:var(--purple-primary); margin-bottom:14px; font-size:20px;">Create New Group 👥</h3>
+            <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
+                <div id="group-avatar-preview" class="avatar-sm" style="width:54px; height:54px; font-size:22px;">👥</div>
+                <div>
+                    <button type="button" id="group-avatar-btn" class="btn secondary-btn-sm">Upload Group Photo</button>
+                    <input type="file" id="group-avatar-input" accept="image/*" class="hidden">
+                    <p id="group-avatar-status" style="font-size:11px; color:var(--text-muted); margin-top:4px;"></p>
+                </div>
+            </div>
             <div class="input-group">
                 <label>Group Name</label>
                 <input type="text" id="group-name-input" placeholder="e.g. Study Squad">
@@ -56,7 +64,8 @@
             </div>
             <div class="input-group">
                 <label>Select Members</label>
-                <div id="group-members-checkboxes" style="max-height:160px; overflow-y:auto; border:1px solid var(--border-color); border-radius:10px; padding:10px; background:white; display:flex; flex-direction:column; gap:8px;"></div>
+                <input type="text" id="group-member-search" placeholder="Search members by username or name..." style="margin-bottom:8px;">
+                <div id="group-members-checkboxes" class="group-members-list"></div>
             </div>
             <button id="submit-create-group-btn" class="btn primary-btn" style="margin-top:10px;">Create Group</button>
         </div>
@@ -66,7 +75,15 @@
     <div id="group-settings-modal" class="modal-overlay hidden">
         <div class="modal-card notebook-paper" style="max-width:440px; text-align:left;">
             <button class="close-modal" id="close-group-settings-modal">✕</button>
-            <h3 style="color:var(--purple-primary); margin-bottom:16px; font-size:20px;">Group Settings ⚙️</h3>
+            <h3 style="color:var(--purple-primary); margin-bottom:14px; font-size:20px;">Group Settings ⚙️</h3>
+            <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
+                <div id="gs-avatar-preview" class="avatar-sm" style="width:54px; height:54px; font-size:22px;">👥</div>
+                <div>
+                    <button type="button" id="gs-avatar-btn" class="btn secondary-btn-sm">Change Group Photo</button>
+                    <input type="file" id="gs-avatar-input" accept="image/*" class="hidden">
+                    <p id="gs-avatar-status" style="font-size:11px; color:var(--text-muted); margin-top:4px;"></p>
+                </div>
+            </div>
             <div class="input-group">
                 <label>Group Name</label>
                 <input type="text" id="gs-name-input">
@@ -212,6 +229,94 @@
                     <span class="zapcoin-pack-price">₹50</span>
                 </button>
             </div>
+
+            <div id="zapcoin-request-popup" class="zapcoin-request-popup hidden">
+                <div style="font-weight:700; font-size:13px; color:#92400E; margin-bottom:4px;">Purchase Request Sent ✓</div>
+                <div id="zapcoin-request-popup-text" style="font-size:12px; color:#78350F; line-height:1.45;"></div>
+            </div>
+
+            <div class="zapcoin-redeem-box">
+                <label style="display:block; font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:6px;">Redeem Coin Code</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="zapcoin-redeem-input" placeholder="Enter redeem code..." style="flex:1; text-transform:uppercase;">
+                    <button type="button" id="zapcoin-redeem-btn" class="btn primary-btn-sm">Redeem</button>
+                </div>
+                <p id="zapcoin-redeem-status" style="font-size:12px; margin-top:6px; font-weight:600;"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- SECRET ADMIN PASSWORD MODAL (5x Navbar Tap) -->
+    <div id="admin-password-modal" class="modal-overlay hidden">
+        <div class="modal-card notebook-paper" style="max-width:360px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 style="color:var(--text-primary); font-size:18px; font-weight:700;">Admin Access ⚡</h3>
+                <button class="close-modal" id="close-admin-pwd-modal">✕</button>
+            </div>
+            <div class="input-group">
+                <label>Enter Admin Password</label>
+                <input type="password" id="admin-panel-pwd-input" placeholder="Enter admin password...">
+            </div>
+            <p id="admin-panel-pwd-err" class="error-msg"></p>
+            <button type="button" id="admin-panel-pwd-submit" class="btn primary-btn">Unlock Admin Panel</button>
+        </div>
+    </div>
+
+    <!-- SECRET ADMIN PANEL MODAL -->
+    <div id="admin-panel-modal" class="modal-overlay hidden">
+        <div class="modal-card notebook-paper" style="max-width:480px; text-align:left; max-height:85vh; overflow-y:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <h3 style="color:var(--accent-primary); font-size:18px; font-weight:700;">⚡ Admin Master Panel</h3>
+                <button class="close-modal" id="close-admin-panel-modal">✕</button>
+            </div>
+            <div class="input-group">
+                <label>Generate ZapCoin Redeem Code</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="number" id="admin-gen-code-coins" min="1" placeholder="Coins (e.g. 500)" style="flex:1;">
+                    <button type="button" id="admin-gen-code-btn" class="btn primary-btn-sm">Generate Code</button>
+                </div>
+                <p id="admin-gen-code-result" style="font-size:12px; font-weight:700; color:#15803D; margin-top:6px;"></p>
+            </div>
+            <div class="input-group">
+                <label>Pending Coin Purchase Requests</label>
+                <div id="admin-coin-requests-list" style="max-height:150px; overflow-y:auto; border:1px solid var(--border-color); border-radius:10px; padding:8px; background:var(--bg-primary); display:flex; flex-direction:column; gap:6px; font-size:12px;"></div>
+            </div>
+            <div class="input-group">
+                <label>Global Broadcast Message</label>
+                <textarea id="modal-admin-broadcast-input" rows="2" placeholder="Send announcement to all users..."></textarea>
+                <button type="button" id="modal-admin-send-broadcast-btn" class="btn primary-btn-sm" style="margin-top:6px;">Send Broadcast</button>
+            </div>
+            <div class="input-group">
+                <label>Terminate User Account</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="modal-admin-delete-username" placeholder="Exact username" style="flex:1;">
+                    <button type="button" id="modal-admin-execute-delete-btn" class="danger-btn-sm">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GALAXY NEW POST MODAL -->
+    <div id="galaxy-post-modal" class="modal-overlay hidden">
+        <div class="modal-card notebook-paper" style="max-width:440px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <h3 style="color:var(--text-primary); font-size:18px; font-weight:700;">New Galaxy Post ✨</h3>
+                <button class="close-modal" id="close-galaxy-post-modal">✕</button>
+            </div>
+            <div class="galaxy-upload-box" id="galaxy-upload-trigger">
+                <input type="file" id="galaxy-image-input" accept="image/*" class="hidden">
+                <img id="galaxy-image-preview" class="hidden" style="width:100%; max-height:260px; object-fit:cover; border-radius:10px;">
+                <div id="galaxy-upload-placeholder" style="text-align:center; padding:28px 16px; color:var(--text-secondary);">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="margin-bottom:8px; color:var(--accent-primary);"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    <div style="font-size:13px; font-weight:600;">Click to choose a photo</div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">Share moments to the Galaxy feed</div>
+                </div>
+            </div>
+            <div class="input-group" style="margin-top:12px;">
+                <label>Caption</label>
+                <textarea id="galaxy-caption-input" rows="2" placeholder="Write a caption..."></textarea>
+            </div>
+            <button type="button" id="publish-galaxy-post-btn" class="btn primary-btn">Share to Galaxy</button>
         </div>
     </div>
 
@@ -344,6 +449,10 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                         <span>Find Users</span>
                     </li>
+                    <li class="nav-item" data-target="galaxy-view">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3.5"/><circle cx="17.5" cy="6.5" r="1"/></svg>
+                        <span>Galaxy</span>
+                    </li>
                     <li class="nav-item" data-target="profile-view">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                         <span>Profile</span>
@@ -388,6 +497,18 @@
                         </div>
                     </div>
                     <div id="search-results-list" class="user-list"></div>
+                </section>
+
+                <!-- 2.5 GALAXY FEED VIEW -->
+                <section id="galaxy-view" class="view-section">
+                    <div class="view-header">
+                        <h2>Galaxy ✨</h2>
+                        <button id="open-galaxy-post-btn" type="button" class="header-action-btn">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span>New Post</span>
+                        </button>
+                    </div>
+                    <div id="galaxy-feed" class="galaxy-feed"></div>
                 </section>
 
                 <!-- 3. PROFILE VIEW -->
@@ -718,6 +839,10 @@
             <button class="nav-item-mobile" data-target="friends-view">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 <span>Find</span>
+            </button>
+            <button class="nav-item-mobile" data-target="galaxy-view">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3.5"/><circle cx="17.5" cy="6.5" r="1"/></svg>
+                <span>Galaxy</span>
             </button>
             <button class="nav-item-mobile" data-target="profile-view">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>

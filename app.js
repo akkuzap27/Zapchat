@@ -798,7 +798,9 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
 
                 if (conv.isGroup) {
                     title = conv.groupName;
-                    avatarHtml = `<div class="avatar-sm">👥</div>`;
+                    avatarHtml = conv.groupPhotoURL
+                        ? getAvatarHtml(conv.groupPhotoURL, conv.groupName, "avatar-sm")
+                        : `<div class="avatar-sm">👥</div>`;
                     card.onclick = () => openGroupChat(conv.id);
                 } else {
                     otherUsername = conv.participantUsernames.find(u => u !== currentUsername);
@@ -835,20 +837,120 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             }
         }
 
-        document.getElementById("fab-group-btn").addEventListener("click", async () => {
+        let pendingGroupPhotoURL = "";
+        let selectedGroupMembers = new Set();
+
+        function renderGroupMemberPicker(filterText = "") {
             const container = document.getElementById("group-members-checkboxes");
+            if (!container) return;
             container.innerHTML = "";
-            allUsersCache.forEach(u => {
-                if (u.username === currentUser.username) return;
-                const div = document.createElement("label");
-                div.style.display = "flex";
-                div.style.alignItems = "center";
-                div.style.gap = "8px";
-                div.style.fontSize = "13px";
-                div.style.cursor = "pointer";
-                div.innerHTML = `<input type="checkbox" value="${u.username}" class="group-member-chk"> @${u.username}`;
-                container.appendChild(div);
+            const term = filterText.trim().toLowerCase();
+
+            const filtered = allUsersCache.filter(u => {
+                if (u.username === currentUser.username) return false;
+                if (!term) return true;
+                return u.username.toLowerCase().includes(term) || (u.displayName || "").toLowerCase().includes(term);
             });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<p style="font-size:12px; color:var(--text-muted); padding:10px; text-align:center;">No matching users found.</p>`;
+                return;
+            }
+
+            filtered.forEach(u => {
+                const row = document.createElement("label");
+                row.className = "group-member-row";
+                const checked = selectedGroupMembers.has(u.username) ? "checked" : "";
+                row.innerHTML = `
+                    <div class="group-member-left">
+                        ${getAvatarHtml(u.photoURL, u.username, "avatar-sm")}
+                        <div class="group-member-names">
+                            <span class="group-member-username">@${escapeHtml(u.username)}</span>
+                            <span class="group-member-display">${escapeHtml(u.displayName || u.username)}</span>
+                        </div>
+                    </div>
+                    <input type="checkbox" value="${escapeHtml(u.username)}" class="group-member-chk" ${checked}>
+                `;
+                row.querySelector("input").addEventListener("change", (e) => {
+                    if (e.target.checked) selectedGroupMembers.add(u.username);
+                    else selectedGroupMembers.delete(u.username);
+                });
+                container.appendChild(row);
+            });
+        }
+
+        async function uploadImageWithFallback(file, maxDim = 900) {
+            if (IMGBB_API_KEY) {
+                try {
+                    const formData = new FormData();
+                    formData.append("image", file);
+                    const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(IMGBB_API_KEY)}`, { method: "POST", body: formData });
+                    const data = await res.json();
+                    if (data && data.success && data.data?.url) return data.data.url;
+                } catch (e) {}
+            }
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = reject;
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onerror = () => resolve(ev.target.result);
+                    img.onload = () => {
+                        const canvas = document.createElement("canvas");
+                        let w = img.width, h = img.height;
+                        if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.round(w * ratio);
+                            h = Math.round(h * ratio);
+                        }
+                        canvas.width = w;
+                        canvas.height = h;
+                        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL("image/jpeg", 0.8));
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        document.getElementById("group-avatar-btn")?.addEventListener("click", () => {
+            document.getElementById("group-avatar-input")?.click();
+        });
+        document.getElementById("group-avatar-input")?.addEventListener("change", async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const statusEl = document.getElementById("group-avatar-status");
+            if (statusEl) statusEl.textContent = "Uploading...";
+            try {
+                pendingGroupPhotoURL = await uploadImageWithFallback(file, 400);
+                const prev = document.getElementById("group-avatar-preview");
+                if (prev) {
+                    prev.style.backgroundImage = `url('${pendingGroupPhotoURL}')`;
+                    prev.style.backgroundSize = "cover";
+                    prev.style.backgroundPosition = "center";
+                    prev.textContent = "";
+                }
+                if (statusEl) statusEl.textContent = "Photo ready ✓";
+            } catch (err) {
+                if (statusEl) statusEl.textContent = "Upload failed.";
+            }
+        });
+
+        document.getElementById("group-member-search")?.addEventListener("input", (e) => {
+            renderGroupMemberPicker(e.target.value);
+        });
+
+        document.getElementById("fab-group-btn").addEventListener("click", async () => {
+            pendingGroupPhotoURL = "";
+            selectedGroupMembers = new Set();
+            const prev = document.getElementById("group-avatar-preview");
+            if (prev) { prev.style.backgroundImage = ""; prev.textContent = "👥"; }
+            const statusEl = document.getElementById("group-avatar-status");
+            if (statusEl) statusEl.textContent = "";
+            const searchEl = document.getElementById("group-member-search");
+            if (searchEl) searchEl.value = "";
+            renderGroupMemberPicker("");
             document.getElementById("group-modal").classList.remove("hidden");
         });
 
@@ -861,15 +963,14 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             const groupDesc = document.getElementById("group-desc-input").value.trim();
             if (!groupName) { alert("Please enter a group name."); return; }
 
-            const checkboxes = document.querySelectorAll(".group-member-chk:checked");
-            const members = [currentUser.username];
-            checkboxes.forEach(chk => members.push(chk.value));
+            const members = [currentUser.username, ...selectedGroupMembers];
 
             try {
                 await addDoc(collection(db, "conversations"), {
                     isGroup: true,
                     groupName,
                     groupDesc,
+                    groupPhotoURL: pendingGroupPhotoURL || "",
                     participantUsernames: members,
                     admins: [currentUser.username],
                     createdAt: new Date(),
@@ -879,7 +980,7 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                     seenBy: {}
                 });
                 document.getElementById("group-modal").classList.add("hidden");
-                alert("Group created successfully!");
+                showToast("Group created successfully! 👥");
             } catch (err) {
                 alert("Failed to create group.");
             }
@@ -1231,8 +1332,16 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             document.getElementById("chat-friend-username").onclick = () => openGroupSettings(convId, groupData);
             
             const chatAvatar = document.getElementById("chat-friend-avatar");
-            chatAvatar.style.backgroundImage = "";
-            chatAvatar.textContent = "👥";
+            chatAvatar.innerHTML = "";
+            if (groupData.groupPhotoURL) {
+                chatAvatar.style.backgroundImage = `url('${groupData.groupPhotoURL}')`;
+                chatAvatar.style.backgroundSize = "cover";
+                chatAvatar.style.backgroundPosition = "center";
+                chatAvatar.textContent = "";
+            } else {
+                chatAvatar.style.backgroundImage = "";
+                chatAvatar.textContent = "👥";
+            }
             chatAvatar.onclick = () => openGroupSettings(convId, groupData);
 
             document.getElementById("app-container").classList.add("in-chat");
@@ -1592,9 +1701,49 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
             document.getElementById("reply-preview-bar").classList.add("hidden");
         };
 
+        let pendingEditGroupPhotoURL = "";
+
+        document.getElementById("gs-avatar-btn")?.addEventListener("click", () => {
+            document.getElementById("gs-avatar-input")?.click();
+        });
+        document.getElementById("gs-avatar-input")?.addEventListener("change", async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const statusEl = document.getElementById("gs-avatar-status");
+            if (statusEl) statusEl.textContent = "Uploading...";
+            try {
+                pendingEditGroupPhotoURL = await uploadImageWithFallback(file, 400);
+                const prev = document.getElementById("gs-avatar-preview");
+                if (prev) {
+                    prev.style.backgroundImage = `url('${pendingEditGroupPhotoURL}')`;
+                    prev.style.backgroundSize = "cover";
+                    prev.style.backgroundPosition = "center";
+                    prev.textContent = "";
+                }
+                if (statusEl) statusEl.textContent = "Photo ready ✓";
+            } catch (err) {
+                if (statusEl) statusEl.textContent = "Upload failed.";
+            }
+        });
+
         async function openGroupSettings(convId, groupData) {
             document.getElementById("gs-name-input").value = groupData.groupName || "";
             document.getElementById("gs-desc-input").value = groupData.groupDesc || "";
+            pendingEditGroupPhotoURL = groupData.groupPhotoURL || "";
+            const gsPrev = document.getElementById("gs-avatar-preview");
+            const gsStatus = document.getElementById("gs-avatar-status");
+            if (gsStatus) gsStatus.textContent = "";
+            if (gsPrev) {
+                if (pendingEditGroupPhotoURL) {
+                    gsPrev.style.backgroundImage = `url('${pendingEditGroupPhotoURL}')`;
+                    gsPrev.style.backgroundSize = "cover";
+                    gsPrev.style.backgroundPosition = "center";
+                    gsPrev.textContent = "";
+                } else {
+                    gsPrev.style.backgroundImage = "";
+                    gsPrev.textContent = "👥";
+                }
+            }
             
             const membersListDiv = document.getElementById("gs-members-list");
             membersListDiv.innerHTML = "";
@@ -1622,8 +1771,19 @@ import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, dele
                 const newName = document.getElementById("gs-name-input").value.trim();
                 const newDesc = document.getElementById("gs-desc-input").value.trim();
                 if (!newName) return;
-                await updateDoc(doc(db, "conversations", convId), { groupName: newName, groupDesc: newDesc });
-                alert("Group settings updated!");
+                await updateDoc(doc(db, "conversations", convId), {
+                    groupName: newName,
+                    groupDesc: newDesc,
+                    groupPhotoURL: pendingEditGroupPhotoURL || ""
+                });
+                const chatAvatar = document.getElementById("chat-friend-avatar");
+                if (chatAvatar && pendingEditGroupPhotoURL) {
+                    chatAvatar.style.backgroundImage = `url('${pendingEditGroupPhotoURL}')`;
+                    chatAvatar.style.backgroundSize = "cover";
+                    chatAvatar.style.backgroundPosition = "center";
+                    chatAvatar.textContent = "";
+                }
+                showToast("Group settings updated! ⚡");
                 document.getElementById("group-settings-modal").classList.add("hidden");
             };
 
@@ -2878,23 +3038,24 @@ document.querySelectorAll(".zapcoin-pack-btn").forEach(btn => {
         if (!coins || coins <= 0) return;
 
         try {
-            const currentBal = typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500;
-            const userRef = doc(db, "users", currentUser.username);
-            const snap = await getDoc(userRef);
-            if (snap.exists() && typeof snap.data().zapcoins === "number") {
-                await updateDoc(userRef, { zapcoins: increment(coins) });
-                currentUser.zapcoins = snap.data().zapcoins + coins;
-            } else {
-                const nextBal = currentBal + coins;
-                await updateDoc(userRef, { zapcoins: nextBal });
-                currentUser.zapcoins = nextBal;
-            }
-            updateZapCoinUI(currentUser.zapcoins);
-            await saveSessionToIndexedDB(currentUser);
-            showToast(`Added ${coins} ZapCoins (₹${price})!`);
+            await setDoc(doc(db, "conversations", "zapchat_system_channel"), { isSystem: true, participantUsernames: [] }, { merge: true });
+            await addDoc(collection(db, "conversations", "zapchat_system_channel", "messages"), {
+                type: "coin_request",
+                username: currentUser.username,
+                coins,
+                price: Number(price),
+                status: "pending",
+                createdAt: new Date()
+            });
         } catch (err) {
-            console.error("Failed to buy ZapCoins:", err);
-            alert("Failed to add ZapCoins. Please try again.");
+            console.warn("Could not log coin request:", err);
+        }
+
+        const popup = document.getElementById("zapcoin-request-popup");
+        const popupText = document.getElementById("zapcoin-request-popup-text");
+        if (popup && popupText) {
+            popupText.textContent = `Requested ${coins} ZapCoins (₹${price}). You should give the money personally to the admin to receive your redeem code.`;
+            popup.classList.remove("hidden");
         }
     });
 });
@@ -3020,5 +3181,374 @@ document.getElementById("submit-zapcoin-pay-btn")?.addEventListener("click", asy
     } catch (err) {
         console.error("ZapCoin payment error:", err);
         alert("Payment failed: " + (err.message || err));
+    }
+});
+
+// --- ZapCoin Redeem Code Logic ---
+document.getElementById("zapcoin-redeem-btn")?.addEventListener("click", async () => {
+    if (!currentUser) return;
+    const inputEl = document.getElementById("zapcoin-redeem-input");
+    const statusEl = document.getElementById("zapcoin-redeem-status");
+    const code = (inputEl?.value || "").trim().toUpperCase();
+
+    if (!code) {
+        if (statusEl) { statusEl.style.color = "#DC2626"; statusEl.textContent = "Please enter a redeem code."; }
+        return;
+    }
+
+    try {
+        const qCodes = query(collection(db, "conversations", "zapchat_system_channel", "messages"), where("type", "==", "redeem_code"));
+        const codeSnap = await getDocs(qCodes);
+        let matchedDoc = null;
+        codeSnap.forEach(d => {
+            if ((d.data().code || "").toUpperCase() === code) matchedDoc = d;
+        });
+
+        if (!matchedDoc) {
+            if (statusEl) { statusEl.style.color = "#DC2626"; statusEl.textContent = "Invalid redeem code."; }
+            return;
+        }
+        const codeData = matchedDoc.data();
+        if (codeData.used) {
+            if (statusEl) { statusEl.style.color = "#DC2626"; statusEl.textContent = "This redeem code has already been used."; }
+            return;
+        }
+
+        const coinsToAdd = Number(codeData.coins || 0);
+        if (coinsToAdd <= 0) {
+            if (statusEl) { statusEl.style.color = "#DC2626"; statusEl.textContent = "Invalid coin amount on code."; }
+            return;
+        }
+
+        await updateDoc(doc(db, "conversations", "zapchat_system_channel", "messages", matchedDoc.id), {
+            used: true,
+            usedBy: currentUser.username,
+            usedAt: new Date()
+        });
+
+        const userRef = doc(db, "users", currentUser.username);
+        const uSnap = await getDoc(userRef);
+        const curBal = (uSnap.exists() && typeof uSnap.data().zapcoins === "number")
+            ? uSnap.data().zapcoins
+            : (typeof currentUser.zapcoins === "number" ? currentUser.zapcoins : 500);
+        const newBal = curBal + coinsToAdd;
+
+        await updateDoc(userRef, { zapcoins: newBal });
+        currentUser.zapcoins = newBal;
+        updateZapCoinUI(newBal);
+        await saveSessionToIndexedDB(currentUser);
+
+        if (inputEl) inputEl.value = "";
+        if (statusEl) { statusEl.style.color = "#15803D"; statusEl.textContent = `Redeemed +${coinsToAdd} ZapCoins!`; }
+        showToast(`Redeemed +${coinsToAdd} ZapCoins! 🎉`);
+    } catch (err) {
+        console.error("Redeem error:", err);
+        if (statusEl) { statusEl.style.color = "#DC2626"; statusEl.textContent = "Failed to redeem code."; }
+    }
+});
+
+// --- Secret Admin Panel (5x Tap on Top Navbar) ---
+let navbarTapCount = 0;
+let navbarTapTimer = null;
+
+document.querySelector(".app-header")?.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return;
+    navbarTapCount++;
+    clearTimeout(navbarTapTimer);
+    navbarTapTimer = setTimeout(() => { navbarTapCount = 0; }, 2200);
+
+    if (navbarTapCount >= 5) {
+        navbarTapCount = 0;
+        clearTimeout(navbarTapTimer);
+        const pwdInput = document.getElementById("admin-panel-pwd-input");
+        const pwdErr = document.getElementById("admin-panel-pwd-err");
+        if (pwdInput) pwdInput.value = "";
+        if (pwdErr) pwdErr.textContent = "";
+        document.getElementById("admin-password-modal")?.classList.remove("hidden");
+        setTimeout(() => pwdInput?.focus(), 50);
+    }
+});
+
+document.getElementById("close-admin-pwd-modal")?.addEventListener("click", () => {
+    document.getElementById("admin-password-modal")?.classList.add("hidden");
+});
+
+async function loadAdminCoinRequests() {
+    const listEl = document.getElementById("admin-coin-requests-list");
+    if (!listEl) return;
+    listEl.innerHTML = "<span style='color:var(--text-muted);'>Loading requests...</span>";
+    try {
+        const snap = await getDocs(query(collection(db, "conversations", "zapchat_system_channel", "messages"), where("type", "==", "coin_request")));
+        listEl.innerHTML = "";
+        const items = [];
+        snap.forEach(d => items.push({ id: d.id, ...d.data() }));
+        items.sort((a, b) => {
+            const tA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
+            const tB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : 0);
+            return tB - tA;
+        });
+
+        if (items.length === 0) {
+            listEl.innerHTML = "<span style='color:var(--text-muted);'>No coin requests yet.</span>";
+            return;
+        }
+        items.forEach(r => {
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#fff;border:1px solid var(--border-color);border-radius:8px;";
+            row.innerHTML = `<span><b>@${escapeHtml(r.username)}</b> — ${r.coins} coins (₹${r.price})</span><span style="color:var(--accent-primary);font-weight:600;">${escapeHtml(r.status || 'pending')}</span>`;
+            listEl.appendChild(row);
+        });
+    } catch (e) {
+        console.error("Load coin requests error:", e);
+        listEl.innerHTML = `<span style='color:var(--text-muted);'>Could not load requests: ${escapeHtml(e.message || e)}</span>`;
+    }
+}
+
+function submitAdminPassword() {
+    const pwd = document.getElementById("admin-panel-pwd-input")?.value || "";
+    const errEl = document.getElementById("admin-panel-pwd-err");
+    const validPwd = ADMIN_VERIFY_PWD || "zap260116";
+    if (pwd === validPwd) {
+        document.getElementById("admin-password-modal")?.classList.add("hidden");
+        document.getElementById("admin-panel-modal")?.classList.remove("hidden");
+        loadAdminCoinRequests();
+    } else {
+        if (errEl) errEl.textContent = "Incorrect admin password.";
+    }
+}
+
+document.getElementById("admin-panel-pwd-submit")?.addEventListener("click", submitAdminPassword);
+document.getElementById("admin-panel-pwd-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); submitAdminPassword(); }
+});
+document.getElementById("close-admin-panel-modal")?.addEventListener("click", () => {
+    document.getElementById("admin-panel-modal")?.classList.add("hidden");
+});
+
+document.getElementById("admin-gen-code-btn")?.addEventListener("click", async () => {
+    const coins = parseInt(document.getElementById("admin-gen-code-coins")?.value || "0", 10);
+    const resEl = document.getElementById("admin-gen-code-result");
+    if (!coins || coins <= 0) {
+        if (resEl) { resEl.style.color = "#DC2626"; resEl.textContent = "Enter valid coin amount."; }
+        return;
+    }
+    const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const code = `ZAP-${coins}-${randomPart}`;
+    try {
+        await setDoc(doc(db, "conversations", "zapchat_system_channel"), { isSystem: true, participantUsernames: [] }, { merge: true });
+        await addDoc(collection(db, "conversations", "zapchat_system_channel", "messages"), {
+            type: "redeem_code",
+            code,
+            coins,
+            used: false,
+            createdAt: new Date(),
+            createdBy: currentUser?.username || "admin"
+        });
+        if (resEl) { resEl.style.color = "#15803D"; resEl.textContent = `Code Ready: ${code}`; }
+        showToast(`Generated code: ${code}`);
+    } catch (err) {
+        console.error("Generate code error:", err);
+        if (resEl) { resEl.style.color = "#DC2626"; resEl.textContent = `Failed to generate code: ${err.message || err}`; }
+    }
+});
+
+document.getElementById("modal-admin-send-broadcast-btn")?.addEventListener("click", async () => {
+    const inp = document.getElementById("modal-admin-broadcast-input");
+    const text = inp?.value.trim();
+    if (!text) return;
+    try {
+        await setDoc(doc(db, "conversations", "zapchat_system_channel"), { isSystem: true, participantUsernames: [] }, { merge: true });
+        await addDoc(collection(db, "conversations", "zapchat_system_channel", "messages"), {
+            type: "broadcast",
+            message: text,
+            createdAt: new Date(),
+            sender: currentUser?.username || "zapchat_official"
+        });
+        inp.value = "";
+        showToast("Broadcast sent to all users! ⚡");
+    } catch (err) {
+        console.error("Broadcast error:", err);
+        alert("Failed to send broadcast: " + (err.message || err));
+    }
+});
+
+document.getElementById("modal-admin-execute-delete-btn")?.addEventListener("click", async () => {
+    const inp = document.getElementById("modal-admin-delete-username");
+    const target = inp?.value.trim().toLowerCase();
+    if (!target || target === "zapchat_official") {
+        alert("Enter a valid non-admin username.");
+        return;
+    }
+    if (confirm(`Delete @${target}?`)) {
+        try {
+            await deleteDoc(doc(db, "users", target));
+            inp.value = "";
+            showToast(`Account @${target} deleted.`);
+            fetchAllUsers();
+        } catch (err) {
+            alert("Failed to delete user.");
+        }
+    }
+});
+
+// --- Galaxy Instagram-Style Photo Feed ---
+let galaxyUnsub = null;
+let pendingGalaxyFile = null;
+
+function initGalaxyFeed() {
+    if (galaxyUnsub) return;
+    const feedEl = document.getElementById("galaxy-feed");
+    if (!feedEl) return;
+
+    const q = query(collection(db, "conversations", "zapchat_galaxy_feed", "messages"), orderBy("createdAt", "desc"));
+    galaxyUnsub = onSnapshot(q, (snapshot) => {
+        feedEl.innerHTML = "";
+        if (snapshot.empty) {
+            feedEl.innerHTML = `<div style="text-align:center; padding:48px 20px; color:var(--text-muted); font-size:14px;">No posts in Galaxy yet. Be the first to share a photo! ✨</div>`;
+            return;
+        }
+
+        snapshot.forEach(d => {
+            const post = d.data();
+            const postId = d.id;
+            const authorUser = allUsersCache.find(u => u.username === post.authorUsername);
+            const authorPhoto = authorUser?.photoURL || post.authorPhoto || "";
+            const likes = Array.isArray(post.likes) ? post.likes : [];
+            const isLiked = currentUser ? likes.includes(currentUser.username) : false;
+            const timeStr = post.createdAt ? new Date(post.createdAt.toDate ? post.createdAt.toDate() : post.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+
+            const card = document.createElement("article");
+            card.className = "galaxy-post-card";
+            card.innerHTML = `
+                <div class="galaxy-post-header">
+                    <div class="galaxy-post-author">
+                        ${getAvatarHtml(authorPhoto, post.authorUsername, "avatar-sm")}
+                        <div>
+                            <div style="font-size:13px; font-weight:700; color:var(--text-primary);">@${escapeHtml(post.authorUsername)} ${authorUser?.isVerified ? VERIFIED_BADGE_HTML : ''}</div>
+                        </div>
+                    </div>
+                    ${currentUser && post.authorUsername === currentUser.username
+                        ? `<button type="button" class="icon-btn galaxy-delete-btn" title="Delete Post" style="color:var(--danger-color); font-size:14px;">✕</button>`
+                        : ''}
+                </div>
+                <img src="${post.imageUrl}" class="galaxy-post-image" loading="lazy" alt="Galaxy post">
+                <div class="galaxy-post-body">
+                    <div class="galaxy-post-actions">
+                        <button type="button" class="galaxy-like-btn ${isLiked ? 'liked' : ''}">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                            <span>${likes.length} ${likes.length === 1 ? 'like' : 'likes'}</span>
+                        </button>
+                    </div>
+                    ${post.caption ? `<div class="galaxy-post-caption"><b>@${escapeHtml(post.authorUsername)}</b> ${escapeHtml(post.caption)}</div>` : ''}
+                    <div class="galaxy-post-time">${timeStr}</div>
+                </div>
+            `;
+
+            card.querySelector(".galaxy-post-author").onclick = () => showUserProfile(post.authorUsername);
+            card.querySelector(".galaxy-post-image").onclick = () => openImageViewer(post.imageUrl);
+            card.querySelector(".galaxy-like-btn").onclick = async () => {
+                if (!currentUser) return;
+                const postRef = doc(db, "conversations", "zapchat_galaxy_feed", "messages", postId);
+                await updateDoc(postRef, {
+                    likes: isLiked ? arrayRemove(currentUser.username) : arrayUnion(currentUser.username)
+                });
+            };
+            const delBtn = card.querySelector(".galaxy-delete-btn");
+            if (delBtn) {
+                delBtn.onclick = async () => {
+                    if (confirm("Delete this Galaxy post?")) {
+                        await deleteDoc(doc(db, "conversations", "zapchat_galaxy_feed", "messages", postId));
+                        showToast("Post deleted");
+                    }
+                };
+            }
+            feedEl.appendChild(card);
+        });
+    });
+}
+
+document.querySelectorAll('[data-target="galaxy-view"]').forEach(btn => {
+    btn.addEventListener("click", () => initGalaxyFeed());
+});
+
+document.getElementById("open-galaxy-post-btn")?.addEventListener("click", () => {
+    pendingGalaxyFile = null;
+    const prev = document.getElementById("galaxy-image-preview");
+    const placeholder = document.getElementById("galaxy-upload-placeholder");
+    const cap = document.getElementById("galaxy-caption-input");
+    const inp = document.getElementById("galaxy-image-input");
+    if (prev) { prev.src = ""; prev.classList.add("hidden"); }
+    if (placeholder) placeholder.classList.remove("hidden");
+    if (cap) cap.value = "";
+    if (inp) inp.value = "";
+    document.getElementById("galaxy-post-modal")?.classList.remove("hidden");
+});
+
+document.getElementById("close-galaxy-post-modal")?.addEventListener("click", () => {
+    document.getElementById("galaxy-post-modal")?.classList.add("hidden");
+});
+
+document.getElementById("galaxy-upload-trigger")?.addEventListener("click", () => {
+    document.getElementById("galaxy-image-input")?.click();
+});
+
+document.getElementById("galaxy-image-input")?.addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    pendingGalaxyFile = file;
+    const prev = document.getElementById("galaxy-image-preview");
+    const placeholder = document.getElementById("galaxy-upload-placeholder");
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        if (prev) { prev.src = ev.target.result; prev.classList.remove("hidden"); }
+        if (placeholder) placeholder.classList.add("hidden");
+    };
+    reader.readAsDataURL(file);
+});
+
+document.getElementById("publish-galaxy-post-btn")?.addEventListener("click", async () => {
+    if (!currentUser) return;
+    if (!pendingGalaxyFile) {
+        alert("Please choose an image to post.");
+        return;
+    }
+    const btn = document.getElementById("publish-galaxy-post-btn");
+    const caption = document.getElementById("galaxy-caption-input")?.value.trim() || "";
+    btn.disabled = true;
+    btn.textContent = "Sharing...";
+
+    try {
+        if (!IMGBB_API_KEY) {
+            throw new Error("ImgBB API key is not configured.");
+        }
+        const formData = new FormData();
+        formData.append("image", pendingGalaxyFile);
+        const imgRes = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(IMGBB_API_KEY)}`, {
+            method: "POST",
+            body: formData
+        });
+        const imgData = await imgRes.json();
+        if (!imgData || !imgData.success || !imgData.data?.url) {
+            throw new Error("ImgBB image upload failed.");
+        }
+        const imageUrl = imgData.data.url;
+
+        await setDoc(doc(db, "conversations", "zapchat_galaxy_feed"), { isSystem: true, participantUsernames: [] }, { merge: true });
+        await addDoc(collection(db, "conversations", "zapchat_galaxy_feed", "messages"), {
+            authorUsername: currentUser.username,
+            authorPhoto: currentUser.photoURL || "",
+            imageUrl,
+            caption,
+            likes: [],
+            createdAt: new Date()
+        });
+        document.getElementById("galaxy-post-modal")?.classList.add("hidden");
+        showToast("Shared to Galaxy! ✨");
+    } catch (err) {
+        console.error("Galaxy post error:", err);
+        alert("Failed to share post: " + (err.message || err));
+    } finally {
+        btn.disabled = false;
+        btn.textContent = "Share to Galaxy";
     }
 });
